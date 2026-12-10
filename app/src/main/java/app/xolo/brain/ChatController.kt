@@ -69,7 +69,7 @@ class ChatController(
                 XoloLog.v(TAG) { "user: $clean" }
                 llm.generate(prompts.userTurn(clean, brain.state.value)).collect { piece ->
                     raw.append(piece)
-                    if (!tagShown && tagDecided(raw)) {
+                    if (!tagShown && EmotionTag.isDecided(raw)) {
                         brain.speaking(EmotionTag.parse(raw.toString()).emotion)
                         tagShown = true
                     }
@@ -100,14 +100,6 @@ class ChatController(
     /** Stop the current reply (e.g. a tap on the face while speaking). */
     fun stop() {
         job?.cancel()
-    }
-
-    /** True once we know whether the reply starts with an emotion tag. */
-    private fun tagDecided(raw: CharSequence): Boolean {
-        val s = raw.trimStart()
-        if (s.isEmpty()) return false
-        if (s[0] != '[' && s[0] != '*') return true // no tag at all
-        return s.contains(']') || s.length > 40
     }
 
     private companion object {

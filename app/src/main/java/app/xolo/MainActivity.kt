@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +77,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
+                // Light text everywhere (without this, plain Text is black on our dark screens).
+                CompositionLocalProvider(LocalContentColor provides Color(0xFFE8EAED)) {
                 val snap by brain.state.collectAsStateWithLifecycle()
                 var overlayOpen by rememberSaveable { mutableStateOf(false) }
                 var screen by rememberSaveable { mutableStateOf(Screen.FACE) }
@@ -160,6 +164,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                } // CompositionLocalProvider
             }
         }
     }

@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -74,10 +79,12 @@ fun DebugOverlay(
     }
     var typed by remember { mutableStateOf("") }
     var verbose by remember { mutableStateOf(XoloLog.verbose) }
+    val keyboard = LocalSoftwareKeyboardController.current
 
     Column(
         modifier
             .background(Color(0xF0101418))
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(12.dp),
     ) {
@@ -88,6 +95,41 @@ fun DebugOverlay(
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onClose) { Text("Close") }
+        }
+
+        // Chat comes first, so the reply is never hidden behind the keyboard.
+        Section("Type to Xolo")
+        if (chatUi.userText.isNotEmpty()) {
+            Text("You: ${chatUi.userText}", fontSize = 13.sp, color = Color(0xFFB0BEC5))
+        }
+        when {
+            chatUi.reply.isNotEmpty() -> Text("Xolo: ${chatUi.reply}", fontSize = 16.sp, color = Color(0xFF4FE3F0))
+            chatUi.busy -> Text("Xolo is thinking…", fontSize = 14.sp, color = Color(0xFFB0BEC5))
+        }
+        chatUi.error?.let { Text(it, fontSize = 13.sp, color = Color(0xFFFF8A80)) }
+        val send = {
+            if (typed.isNotBlank()) {
+                app.chat.send(typed)
+                typed = ""
+                keyboard?.hide()
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { typed = it; brain.touch() },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Say something to Xolo…") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+            )
+            Spacer(Modifier.width(6.dp))
+            if (chatUi.busy) {
+                OutlinedButton(onClick = { app.chat.stop() }) { Text("Stop") }
+            } else {
+                Button(onClick = send, enabled = typed.isNotBlank()) { Text("Send") }
+            }
         }
 
         val s = stats
@@ -133,28 +175,6 @@ fun DebugOverlay(
             OutlinedButton(onClick = { brain.faceEvent(FaceEvent.YAWN) }) { Text("Yawn") }
             OutlinedButton(onClick = { brain.faceEvent(FaceEvent.LOOK_AROUND) }) { Text("Look around") }
         }
-
-        Section("Type to Xolo")
-        OutlinedTextField(
-            value = typed,
-            onValueChange = { typed = it; brain.touch() },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Say something to Xolo…") },
-            singleLine = true,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-            Button(
-                onClick = { app.chat.send(typed); typed = "" },
-                enabled = typed.isNotBlank(),
-            ) { Text("Send") }
-            if (chatUi.busy) OutlinedButton(onClick = { app.chat.stop() }) { Text("Stop") }
-        }
-        if (chatUi.userText.isNotEmpty()) {
-            Text("You: ${chatUi.userText}", fontSize = 13.sp, color = Color(0xFFB0BEC5))
-        }
-        if (chatUi.busy && chatUi.reply.isEmpty()) Text("Xolo is thinking…", fontSize = 14.sp)
-        if (chatUi.reply.isNotEmpty()) Text("Xolo: ${chatUi.reply}", fontSize = 15.sp)
-        chatUi.error?.let { Text(it, fontSize = 13.sp, color = Color(0xFFFF8A80)) }
 
         Section("Brain")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -42,10 +42,10 @@ class PromptBuilder(context: Context) {
     fun userTurn(text: String, snapshot: PetSnapshot, now: LocalDateTime = LocalDateTime.now()): String {
         val owner = PetProfile.OWNER_NAME
         val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH))
-        return "(Context: it is $date, ${timeOfDay(now.hour)}. " +
+        return "(Your clock: $date, ${timeOfDay(now.hour)}. " +
             "Minutes since you last saw $owner: unknown. " +
             "Your current mood: ${snapshot.emotion.tag}. " +
-            "About $owner: nothing learned yet. Notes: none.)\n" +
+            "About $owner: nothing learned yet.)\n" +
             "$owner says: $text"
     }
 
