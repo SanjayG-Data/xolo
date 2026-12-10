@@ -1,0 +1,87 @@
+# Phase 0 research (checked 2026-12-10)
+
+All versions below were checked against official sources on 2026-12-10, not taken
+from memory. "UNVERIFIED" means we could not confirm it and must test it ourselves.
+
+## Build stack
+
+| Item | Choice | Source |
+|---|---|---|
+| Android Gradle Plugin | 9.5.3 (latest stable; built-in Kotlin, so no `kotlin-android` plugin) | maven.google.com, developer.android.com/build/releases/gradle-plugin |
+| Gradle | 9.8.1 (newest one Kotlin 2.5 officially supports; 9.9.3 exists) | gradle.org/release-checksums |
+| Kotlin | 2.5.0 | kotlinlang.org/docs/releases.html |
+| JDK on CI | 17 (Temurin) | AGP requirement |
+| compileSdk / targetSdk | 37.2 / 37 (Android 17). Compose 1.13 needs 37.1+ to compile | dl.google.com repository2-3.xml |
+| minSdk | **31 (Android 12)**, see ARCHITECTURE.md | |
+| Compose BOM | 2026.12.00 | maven.google.com |
+| CameraX | 1.7.0 | maven.google.com |
+| ML Kit face detection (**bundled**, model inside APK, ~+6.9 MB) | `com.google.mlkit:face-detection:16.1.7` (NOT `play-services-mlkit-face-detection`, which downloads its model) | developers.google.com/ml-kit/vision/face-detection/android |
+| GitHub Actions | checkout@v7, setup-java@v6, gradle/actions/setup-gradle@v6, `gh release create` | GitHub releases API |
+| CI runner | ubuntu-latest = Ubuntu 26.04, Android SDK 37.x preinstalled | actions/runner-images |
+| Galaxy S23 | One UI 9.0 / Android 17 (rolled out Oct 2026; likely its last major update) | sammobile.com, 9to5google.com (news sites) |
+
+Android rule to remember: camera and microphone foreground services can only be
+started while the app is visible (not from the background or right after boot).
+This affects auto-start after reboot (Phase 6): we will use the "set as home app"
+option so the activity is visible first.
+
+## Brain (LLM)
+
+| Item | Value |
+|---|---|
+| Library | LiteRT-LM Android `com.google.ai.edge.litertlm:litertlm-android:0.20.1`, Kotlin API marked **Stable**, Apache-2.0, minSdk 24 |
+| API (0.20.1) | `Engine(EngineConfig(modelPath, backend = Backend.GPU(), cacheDir))`, `engine.initialize()` (slow, background thread), `engine.createConversation(ConversationConfig(systemInstruction = ...))`, `conversation.sendMessageAsync(text)` returns a Flow of streamed pieces. Newer docs rename it `sendMessageStream`. |
+| GPU manifest entries | `<uses-native-library android:name="libOpenCL.so" android:required="false"/>` and `libvndksupport.so` |
+| Function calling | Supported (`@Tool` / `ToolSet`), useful for skills in Phase 5 |
+| Library permissions | AAR manifests declare no permissions (no INTERNET) |
+
+Model files (all **Apache-2.0** and **not gated**, so no Hugging Face login needed):
+
+| Option | File | Size | Link |
+|---|---|---|---|
+| **Default: Gemma 4 E2B** | `gemma-4-E2B-it.litertlm` | 2.59 GB | https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm |
+| Smart / slower: Gemma 4 E4B | `gemma-4-E4B-it.litertlm` | 3.66 GB | https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm |
+| Small / fast: Qwen3 1.7B | `Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm` | 0.98 GB | https://huggingface.co/litert-community/Qwen3-1.7B |
+
+Do NOT use the `...-gpu.litertlm` file in the Gemma repo: that one is for web browsers.
+
+Official speed (Galaxy S26 Ultra, GPU): E2B ~52 tokens/s, first token ~0.3 s;
+E4B ~22 tokens/s. **No numbers exist for the S23 (Snapdragon 8 Gen 2). Expect it
+to be slower; we will measure in Phase 2.** Hindi/Tamil quality is UNVERIFIED (Gemma 4
+claims 35+ languages but does not list them).
+
+Fallback (only if LiteRT-LM fails on the S23): llama.cpp's official Android module
+(`examples/llama.android`, built from source, CPU only, minSdk 33) with
+`Qwen3-4B-Q4_K_M.gguf` (2.50 GB, Apache-2.0, https://huggingface.co/Qwen/Qwen3-4B-GGUF).
+
+## Ears and voice (sherpa-onnx)
+
+Library: sherpa-onnx **v2.0.4** (Apache-2.0). Official prebuilt Android AAR on the GitHub
+release page (`sherpa-onnx-2.0.4.aar`, 58 MB, includes arm64 libraries already aligned
+for 16 KB pages). We will ship arm64-v8a only.
+
+Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/<folder>/`
+
+| Job | Recommended model | Size | License | Notes |
+|---|---|---|---|---|
+| Wake word | `kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2` | 33 MB | UNVERIFIED (not stated) | Open vocabulary: "Xolo" is written as sounds (`Z OW1 L OW2`, `SH OW1 L OW2`). English/Chinese model only. Accuracy for a made-up word must be tuned. |
+| Voice activity | `asr-models/silero_vad.onnx` | 0.6 MB | MIT | Very cheap (<1 ms per 30 ms chunk) |
+| Speech-to-text, English | `asr-models/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2` | 111 MB | MIT | Runs after you stop talking (VAD), fast |
+| Speech-to-text, Hindi + Tamil (not planned for now) | `asr-models/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02.tar.bz2` | 81 MB | Apache-2.0 | Quality UNVERIFIED. Better but bigger: community Whisper-small Hindi/Tamil packs (~358 MB each, UNVERIFIED) |
+| Voice, English | `tts-models/kitten-nano-en-v0_8-int8.tar.bz2` or Piper `vits-piper-en_US-libritts_r-medium-int8` | 31 / 23 MB | Apache-2.0 / CC BY 4.0 | You pick the voice in Phase 3 |
+| Voice, Hindi (not planned for now) | Piper `vits-piper-hi_IN-rohan-medium-int8` | 21 MB | IndicTTS licence (check) | `pratham`/`priyamvada` are CC-BY-NC-SA (non-commercial) |
+| Voice, Tamil (not planned for now) | **No official sherpa-onnx Tamil voice.** Options: Android's built-in offline Tamil voice (Samsung/Google TTS), or MMS `mms-tts-tam` (CC-BY-NC) | — | | |
+
+- sherpa-onnx has **no pitch setting**; for a cuter voice we raise the pitch on playback.
+- No battery measurements exist; we will measure. Plan: always-on VAD (cheap) wakes the
+  wake-word detector only when someone is speaking.
+
+## Decisions made with the owner (2026-12-10)
+
+- **Language: English only** for now. Hindi/Tamil may be added later as experimental.
+  This means: English speech-to-text (Moonshine base), English voice, English prompt.
+- **Wake word pronunciation: "ZO-lo"**, so the wake-word phonemes are `Z OW1 L OW2`
+  (we may add near variants like `Z OW1 L AH0` while tuning in Phase 3).
+- **Owner's name: Sanjay.** The starting system prompt (added in Phase 2 as an editable
+  file) will read "...a small, playful robot who lives on Sanjay's desk..." (the spec's
+  "Home Office" was a leftover placeholder).

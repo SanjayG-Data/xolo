@@ -1,3 +1,83 @@
 # Xolo
 
-An offline AI desktop pet for Android. Work in progress. See the phase-0 branch.
+Xolo is a small robot pet that lives on your phone. It sits on your desk with animated
+eyes, listens for its name, talks back, and learns your daily routine. It runs **100%
+offline**: the app does not even have permission to use the internet.
+
+> Status: **Phase 0** (build pipeline + a test app that shows two blinking eyes).
+
+---
+
+## 1. Install Xolo on your phone
+
+You only need the phone and its web browser.
+
+### First time only: allow installing the app
+
+Samsung phones block apps that don't come from an app store. Do this once:
+
+1. Open **Settings** → **Security and privacy** → **Auto Blocker**.
+   If it is **On**, turn it **Off**. (You can turn it back on after installing,
+   but then you must turn it off again for each update.)
+
+### Download and install
+
+1. On the phone, open **Chrome** (or Samsung Internet) and go to
+   **github.com/SanjayG-Data/xolo/releases**. Make sure you are logged in to GitHub
+   (the repository is private).
+2. The newest version is at the top. Under **Assets**, tap the file that ends in
+   **`.apk`** (for example `xolo-0.1.5.apk`).
+3. When the download finishes, tap **Open** (or open it from the **Downloads**
+   notification / the **My Files** app → **Downloads**).
+4. The first time, the phone says *"For your security, your phone is not allowed to
+   install unknown apps from this source."* Tap **Settings**, switch on
+   **Allow from this source**, then press **Back**.
+5. Tap **Install**.
+6. If **Google Play Protect** says the app is unknown or unsafe, tap
+   **More details** → **Install anyway**. (It says this because the app is not
+   from the Play Store; the app has no internet permission.)
+7. Tap **Open**.
+
+### Updating
+
+Download the newer `.apk` the same way and tap **Install** (it says **Update**).
+Your pet's memory is kept, because every version is signed with the same key.
+**Never uninstall** Xolo to update. Uninstalling deletes its memory.
+
+---
+
+## 2. Phone settings for a 24/7 desk pet
+
+*(These become important from Phase 3 on. Menu names can differ slightly between One UI versions; if you cannot find one, tell me what you see.)*
+
+* **Protect the battery** (it is plugged in all day):
+  Settings → **Battery** → **More battery settings** (or **Battery protection**) →
+  choose **Maximum 80%** (called **Protect battery** on older One UI).
+* **Never let Android put Xolo to sleep:**
+  Settings → **Battery** → **Background usage limits** → **Never sleeping apps** →
+  **+** → choose **Xolo** → **Add**.
+* **Turn off battery optimization for Xolo:**
+  Settings → **Apps** → **Xolo** → **Battery** → choose **Unrestricted**.
+
+---
+
+## 3. For the curious
+
+* [ARCHITECTURE.md](ARCHITECTURE.md): how the app is built
+* [docs/RESEARCH.md](docs/RESEARCH.md): libraries, models, sizes and licenses
+* [CHANGELOG.md](CHANGELOG.md): what changed in each version
+
+### How builds work
+
+Every change pushed to GitHub is built automatically by **GitHub Actions**
+(see the **Actions** tab). Each build becomes a **Release** with the `.apk` attached.
+Builds from the `main` branch are normal releases; builds from other branches are
+marked **Pre-release** (test versions).
+
+### Signing key (important)
+
+The app is signed with one fixed key. GitHub keeps it in three
+**Settings → Secrets and variables → Actions** secrets:
+`XOLO_KEYSTORE_BASE64`, `XOLO_KEYSTORE_PASSWORD`, `XOLO_KEY_PASSWORD` (the key alias is simply `xolo`).
+GitHub never shows secrets again, so a backup copy of the key file and password must be
+kept somewhere safe. If the key is lost, new versions can't update the installed app.
