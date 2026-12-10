@@ -1,51 +1,155 @@
 package app.xolo
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.xolo.face.EyesFace
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.xolo.brain.PetBrain
+import app.xolo.brain.PetSnapshot
+import app.xolo.brain.PetState
+import app.xolo.debug.CrashReporter
+import app.xolo.debug.DebugOverlay
+import app.xolo.debug.shareText
+import app.xolo.face.FaceView
 import kotlinx.coroutines.delay
+
+/** Screen brightness levels (0..1). Low on purpose: the phone is on all day. */
+private const val BRIGHT_ACTIVE = 0.5f
+private const val BRIGHT_IDLE = 0.2f
+private const val BRIGHT_SLEEP = 0.01f
+private const val IDLE_AFTER_MS = 60_000L
+private const val OVERLAY_AUTO_CLOSE_MS = 120_000L
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        val brain = (application as XoloApp).brain
 
         setContent {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                EyesFace()
-                // Show the version for a few seconds at start-up only, then hide it
-                // (no static UI on screen = no burn-in).
-                var showVersion by remember { mutableStateOf(true) }
-                LaunchedEffect(Unit) { delay(5_000); showVersion = false }
-                AnimatedVisibility(
-                    visible = showVersion,
-                    exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
-                ) {
-                    Text("Xolo ${BuildConfig.VERSION_NAME}", color = Color(0xFF606060), fontSize = 14.sp)
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                val snap by brain.state.collectAsStateWithLifecycle()
+                var overlayOpen by rememberSaveable { mutableStateOf(false) }
+                var crashText by remember { mutableStateOf(CrashReporter.pending(this)) }
+
+                // Brightness: bright while used, dim when idle, nearly off while asleep.
+                val tick by produceState(SystemClock.elapsedRealtime()) {
+                    while (true) { delay(5_000); value = SystemClock.elapsedRealtime() }
+                }
+                val targetBrightness = when {
+                    overlayOpen -> BRIGHT_ACTIVE
+                    snap.state == PetState.SLEEPING -> BRIGHT_SLEEP
+                    tick - snap.lastInteractionAt < IDLE_AFTER_MS -> BRIGHT_ACTIVE
+                    else -> BRIGHT_IDLE
+                }
+                val brightness by animateFloatAsState(targetBrightness, tween(2_000), label = "brightness")
+                LaunchedEffect(brightness) {
+                    window.attributes = window.attributes.apply { screenBrightness = brightness }
+                }
+
+                // The overlay is static UI (burn-in risk): close it when left alone.
+                LaunchedEffect(overlayOpen, snap.lastInteractionAt) {
+                    if (overlayOpen) { delay(OVERLAY_AUTO_CLOSE_MS); overlayOpen = false }
+                }
+
+                BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+                    val landscape = maxWidth > maxHeight
+                    if (!overlayOpen) {
+                        FaceArea(snap, brain, Modifier.fillMaxSize())
+                    } else if (landscape) {
+                        Row(Modifier.fillMaxSize()) {
+                            FaceArea(snap, brain, Modifier.weight(0.45f).fillMaxHeight())
+                            DebugOverlay(snap, brain, { overlayOpen = false }, Modifier.weight(0.55f).fillMaxHeight())
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            FaceArea(snap, brain, Modifier.weight(0.4f).fillMaxWidth())
+                            DebugOverlay(snap, brain, { overlayOpen = false }, Modifier.weight(0.6f).fillMaxWidth())
+                        }
+                    }
+
+                    // Invisible hot corner: triple-tap the top-left to open/close the debug overlay.
+                    val taps = remember { TapCounter() }
+                    Box(
+                        Modifier.align(Alignment.TopStart).size(96.dp).pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                if (taps.tap()) { overlayOpen = !overlayOpen; brain.touch() }
+                            })
+                        },
+                    )
+
+                    StartupVersionLabel(Modifier.align(Alignment.BottomCenter))
+
+                    crashText?.let { text ->
+                        AlertDialog(
+                            onDismissRequest = {},
+                            title = { Text("Xolo crashed last time") },
+                            text = {
+                                Text(
+                                    text,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.heightIn(max = 320.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { shareText(this@MainActivity, "Xolo crash report", text) }) {
+                                    Text("Share")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    CrashReporter.clear(this@MainActivity)
+                                    crashText = null
+                                }) { Text("Close") }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -67,5 +171,43 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
+    }
+}
+
+/** The face, plus touch: a tap wakes Xolo up if asleep (more touch reactions in Phase 4). */
+@Composable
+private fun FaceArea(snap: PetSnapshot, brain: PetBrain, modifier: Modifier) {
+    Box(
+        modifier.pointerInput(Unit) {
+            detectTapGestures(onTap = {
+                if (brain.state.value.state == PetState.SLEEPING) brain.wake() else brain.touch()
+            })
+        },
+    ) {
+        FaceView(snap, brain.faceEvents)
+    }
+}
+
+/** Shows the version for 5 seconds after start, then hides it (no static UI = no burn-in). */
+@Composable
+private fun StartupVersionLabel(modifier: Modifier) {
+    var show by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(5_000); show = false }
+    AnimatedVisibility(visible = show, exit = fadeOut(), modifier = modifier.padding(24.dp)) {
+        Text("Xolo ${BuildConfig.VERSION_NAME}", color = Color(0xFF606060), fontSize = 14.sp)
+    }
+}
+
+/** Counts taps; returns true on the third tap within ~0.7 s of each other. */
+private class TapCounter {
+    private var count = 0
+    private var last = 0L
+    fun tap(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - last > 700) count = 0
+        last = now
+        count++
+        if (count >= 3) { count = 0; return true }
+        return false
     }
 }

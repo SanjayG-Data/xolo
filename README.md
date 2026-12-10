@@ -4,7 +4,10 @@ Xolo is a small robot pet that lives on your phone. It sits on your desk with an
 eyes, listens for its name, talks back, and learns your daily routine. It runs **100%
 offline**: the app does not even have permission to use the internet.
 
-> Status: **Phase 0** (build pipeline + a test app that shows two blinking eyes).
+> Status: **Phase 1** (animated face with emotions + debug overlay).
+
+**Secret debug panel:** tap the **top-left corner of the screen three times quickly**.
+Tap a sleeping Xolo anywhere to wake it up.
 
 ---
 
