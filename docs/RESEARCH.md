@@ -67,11 +67,18 @@ Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/
 | Wake word | `kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2` | 33 MB | UNVERIFIED (not stated) | Open vocabulary: "Xolo" is written as sounds (`Z OW1 L OW2`, `SH OW1 L OW2`). English/Chinese model only. Accuracy for a made-up word must be tuned. |
 | Voice activity | `asr-models/silero_vad.onnx` | 0.6 MB | MIT | Very cheap (<1 ms per 30 ms chunk) |
 | Speech-to-text, English | `asr-models/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2` | 111 MB | MIT | Runs after you stop talking (VAD), fast |
-| Speech-to-text, Hindi + Tamil | `asr-models/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02.tar.bz2` | 81 MB | Apache-2.0 | Quality UNVERIFIED. Better but bigger: community Whisper-small Hindi/Tamil packs (~358 MB each, UNVERIFIED) |
+| Speech-to-text, Hindi + Tamil (not planned for now) | `asr-models/sherpa-onnx-dolphin-base-ctc-multi-lang-int8-2025-04-02.tar.bz2` | 81 MB | Apache-2.0 | Quality UNVERIFIED. Better but bigger: community Whisper-small Hindi/Tamil packs (~358 MB each, UNVERIFIED) |
 | Voice, English | `tts-models/kitten-nano-en-v0_8-int8.tar.bz2` or Piper `vits-piper-en_US-libritts_r-medium-int8` | 31 / 23 MB | Apache-2.0 / CC BY 4.0 | You pick the voice in Phase 3 |
-| Voice, Hindi | Piper `vits-piper-hi_IN-rohan-medium-int8` | 21 MB | IndicTTS licence (check) | `pratham`/`priyamvada` are CC-BY-NC-SA (non-commercial) |
-| Voice, Tamil | **No official sherpa-onnx Tamil voice.** Options: Android's built-in offline Tamil voice (Samsung/Google TTS), or MMS `mms-tts-tam` (CC-BY-NC) | — | | |
+| Voice, Hindi (not planned for now) | Piper `vits-piper-hi_IN-rohan-medium-int8` | 21 MB | IndicTTS licence (check) | `pratham`/`priyamvada` are CC-BY-NC-SA (non-commercial) |
+| Voice, Tamil (not planned for now) | **No official sherpa-onnx Tamil voice.** Options: Android's built-in offline Tamil voice (Samsung/Google TTS), or MMS `mms-tts-tam` (CC-BY-NC) | — | | |
 
 - sherpa-onnx has **no pitch setting**; for a cuter voice we raise the pitch on playback.
 - No battery measurements exist; we will measure. Plan: always-on VAD (cheap) wakes the
   wake-word detector only when someone is speaking.
+
+## Decisions made with the owner (2026-12-10)
+
+- **Language: English only** for now. Hindi/Tamil may be added later as experimental.
+  This means: English speech-to-text (Moonshine base), English voice, English prompt.
+- **Wake word pronunciation: "ZO-lo"**, so the wake-word phonemes are `Z OW1 L OW2`
+  (we may add near variants like `Z OW1 L AH0` while tuning in Phase 3).
