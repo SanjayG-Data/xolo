@@ -82,3 +82,6 @@ Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/
   This means: English speech-to-text (Moonshine base), English voice, English prompt.
 - **Wake word pronunciation: "ZO-lo"**, so the wake-word phonemes are `Z OW1 L OW2`
   (we may add near variants like `Z OW1 L AH0` while tuning in Phase 3).
+- **Owner's name: Sanjay.** The starting system prompt (added in Phase 2 as an editable
+  file) will read "...a small, playful robot who lives on Sanjay's desk..." (the spec's
+  "Home Office" was a leftover placeholder).
