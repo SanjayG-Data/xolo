@@ -12,7 +12,10 @@ val keystorePath: String? = System.getenv("XOLO_KEYSTORE_PATH")
 
 android {
     namespace = "app.xolo"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13 needs Android API 37.1 or newer to compile against.
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         // NEVER change applicationId: a new id = a different app (memory would not carry over).
