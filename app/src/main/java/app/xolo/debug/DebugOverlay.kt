@@ -87,6 +87,7 @@ fun DebugOverlay(
     var earsOn by remember { mutableStateOf(app.ears.enabled) }
     var sensitivity by remember { mutableStateOf(app.ears.sensitivity) }
     var wakePhrase by remember { mutableStateOf(app.ears.wakePhrase) }
+    var micBoost by remember { mutableStateOf(app.ears.micBoost) }
     val scope = rememberCoroutineScope()
     val stats by produceState<DeviceStats?>(null) {
         while (true) {
@@ -214,6 +215,15 @@ fun DebugOverlay(
         })
         Text(
             "Higher = reacts more easily, but may also wake up by mistake.",
+            fontSize = 12.sp, color = Color(0xFFB0BEC5),
+        )
+        Stepper("Mic boost (distance)", "up to x$micBoost", onMinus = {
+            micBoost = (micBoost - 1).coerceAtLeast(1); app.ears.setMicBoost(micBoost)
+        }, onPlus = {
+            micBoost = (micBoost + 1).coerceAtMost(8); app.ears.setMicBoost(micBoost)
+        })
+        Text(
+            "Higher = hears you from further away, but also more room noise. x1 = off.",
             fontSize = 12.sp, color = Color(0xFFB0BEC5),
         )
 

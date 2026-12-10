@@ -113,6 +113,16 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         kwsDirty = true
     }
 
+    /** Highest mic boost, 1 (off) .. 8: higher hears you from further away (and more room noise). */
+    @Volatile var micBoost: Int = prefs.getInt("mic_boost", 4)
+        private set
+
+    fun setMicBoost(level: Int) {
+        micBoost = level.coerceIn(1, 8)
+        prefs.edit().putInt("mic_boost", micBoost).apply()
+        XoloLog.i(TAG, "mic boost up to x$micBoost")
+    }
+
     fun setSensitivity(level: Int) {
         sensitivity = level.coerceIn(1, 5)
         prefs.edit().putInt("sensitivity", sensitivity).apply()
@@ -281,6 +291,9 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         var speechChunks = 0
         var chunksSinceStart = 0
         var ignoreChunks = 0 // the "bloop" plays right after listening starts: don't count it as speech
+        var firstSpeechIdx = -1 // where (in utterance) speech was first / last heard, to trim before speech-to-text
+        var lastSpeechIdx = -1
+        val boost = MicBoost(micBoost.toFloat())
         var silentChunks = 0
         var waitLimitChunks = 0
         var wasMuted = true
@@ -303,6 +316,8 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             speechChunks = 0
             chunksSinceStart = 0
             ignoreChunks = (Chime.LENGTH_MS + 250) / CHUNK_MS
+            firstSpeechIdx = -1
+            lastSpeechIdx = -1
             silentChunks = 0
             waitLimitChunks = (if (wake) NO_SPEECH_AFTER_WAKE_MS else FOLLOW_UP_MS) / CHUNK_MS
             utterance.clear()
@@ -321,6 +336,8 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 if (n < 0) error("microphone read error $n")
                 if (n == 0) continue
                 val samples = chunk.copyOf(n)
+                boost.maxGain = micBoost.toFloat()
+                boost.process(samples)
 
                 if (muted || SystemClock.elapsedRealtime() < unmuteAt) {
                     if (!wasMuted) {
@@ -355,11 +372,15 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 }
 
                 if (capturing) {
+                    // Follow-up: nobody talks during the bloop right after Xolo stops, so blank it out.
+                    if (!byWakeWord && chunksSinceStart < (Chime.LENGTH_MS + 100) / CHUNK_MS) samples.fill(0f)
                     utterance += samples
                     chunksSinceStart++
                     if (ignoreChunks > 0) {
                         ignoreChunks-- // audio is kept (you may already be talking), it just doesn't count
                     } else if (speech) {
+                        if (firstSpeechIdx < 0) firstSpeechIdx = utterance.size - 1
+                        lastSpeechIdx = utterance.size - 1
                         speechChunks++
                         if (speechChunks >= MIN_SPEECH_MS / CHUNK_MS) heardSpeech = true
                         silentChunks = 0
@@ -378,8 +399,20 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                             chunks >= MAX_UTTERANCE_MS / CHUNK_MS -> {
                             val endAt = SystemClock.elapsedRealtime()
                             _mode.value = EarsMode.TRANSCRIBING
-                            XoloLog.i(TAG, "recorded ${describe(utterance, speechChunks)}")
-                            val text = transcribe(utterance)
+                            // Only the part with speech (plus a little before/after): the bloop and
+                            // long silences at the start confuse speech-to-text (empty or "relax relax...").
+                            val from = if (firstSpeechIdx >= 0) maxOf(0, firstSpeechIdx - LEAD_MS / CHUNK_MS) else 0
+                            val to = if (lastSpeechIdx >= 0) minOf(utterance.size, lastSpeechIdx + 1 + TAIL_MS / CHUNK_MS)
+                            else utterance.size
+                            val speechPart = utterance.subList(from, maxOf(from, to))
+                            XoloLog.i(TAG, "recorded ${describe(utterance, speechChunks)}; " +
+                                "sent %.1f s to speech-to-text, mic boost x%.1f".format(
+                                    speechPart.sumOf { it.size } / RATE.toFloat(), boost.gain))
+                            val raw = transcribe(speechPart)
+                            val text = if (looksLikeNonsense(raw)) {
+                                XoloLog.w(TAG, "speech-to-text repeated itself, ignored")
+                                ""
+                            } else raw
                             val wake = byWakeWord
                             stopCapture()
                             val sttMs = SystemClock.elapsedRealtime() - endAt
@@ -482,6 +515,8 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         private const val KWS_TAIL_MS = 600
         private const val END_SILENCE_MS = 700
         private const val MIN_SPEECH_MS = 320
+        private const val LEAD_MS = 600 // audio kept before the first speech (voice detection reacts a bit late)
+        private const val TAIL_MS = 300
         private const val NO_SPEECH_AFTER_WAKE_MS = 6_000
         private const val FOLLOW_UP_MS = 8_000
         private const val MAX_UTTERANCE_MS = 15_000
@@ -495,6 +530,17 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 """(?:xolo|zolo|zollo|solo|jolo|zola|xola|zoro|zoe\s*low|joe\s*low|buddy|robot|sparky|nova)\b[\s,.!?]*""",
             RegexOption.IGNORE_CASE,
         )
+
+        /** Speech-to-text sometimes gets stuck repeating a word ("relax relax relax ..."). */
+        fun looksLikeNonsense(text: String): Boolean {
+            val words = text.lowercase().split(Regex("""[^a-z0-9']+""")).filter { it.isNotEmpty() }
+            var run = 1
+            for (i in 1 until words.size) {
+                run = if (words[i] == words[i - 1]) run + 1 else 1
+                if (run >= 4) return true
+            }
+            return false
+        }
 
         /** True for "Xolo." / "Hey Zolo!": the name and nothing else. */
         fun isOnlyWakeWord(text: String) =

@@ -23,6 +23,29 @@ class WakeWordTest {
     }
 
     @Test
+    fun stuckSpeechToTextIsNonsense() {
+        assertEquals(true, Ears.looksLikeNonsense("Relax relax relax relax relax relax r"))
+        assertEquals(false, Ears.looksLikeNonsense("Sleep sleep"))
+        assertEquals(false, Ears.looksLikeNonsense("Hi Nova what is the weather today"))
+        assertEquals(false, Ears.looksLikeNonsense(""))
+    }
+
+    @Test
+    fun micBoostLiftsQuietSoundAndLeavesLoudSoundAlone() {
+        val boost = MicBoost(maxGain = 4f)
+        fun quiet() = FloatArray(512) { if (it % 2 == 0) 0.05f else -0.05f }
+        repeat(100) { boost.process(quiet()) } // the boost rises slowly (~3 s here)
+        val q = quiet()
+        boost.process(q)
+        assertEquals(0.2f, q[0], 0.001f) // x4 (the limit), since 0.05 x 10 would be needed for 0.5
+
+        val loud = FloatArray(512) { if (it % 2 == 0) 0.8f else -0.8f }
+        boost.process(loud)
+        assertEquals(0.8f, loud[0], 0.001f) // never louder than needed, never clipped
+        assertEquals(1f, boost.gain, 0.001f)
+    }
+
+    @Test
     fun onlyTheWakeWordGivesEmptyText() {
         assertEquals("", Ears.stripWakeWord("Xolo."))
     }
