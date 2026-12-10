@@ -336,6 +336,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 }
                 if (followUpRequested) {
                     followUpRequested = false
+                    XoloLog.i(TAG, "follow-up: listening 8 s without the wake word")
                     startCapture(wake = false)
                     continue
                 }
@@ -367,6 +368,14 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                             stopCapture()
                             val sttMs = SystemClock.elapsedRealtime() - endAt
                             val clean = stripWakeWord(text)
+                            if (isOnlyWakeWord(text)) {
+                                // Just "Xolo" (e.g. said again during the follow-up window):
+                                // that's a call, not a question, so keep listening.
+                                XoloLog.i(TAG, "heard only the wake word, keep listening")
+                                _heard.value = "(Xolo)"
+                                startCapture(wake = true)
+                                continue
+                            }
                             _heard.value = clean.ifEmpty { "(nothing understood)" }
                             XoloLog.i(TAG, "heard ${clean.length} chars in $sttMs ms (speech-to-text)")
                             XoloLog.v(TAG) { "heard: $text" }
@@ -449,6 +458,10 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
 
         private val wakeWordRe =
             Regex("""^\s*(hey\s+)?(xolo|zolo|zollo|solo|jolo|zola|xola|zoro|zoe\s*low|joe\s*low)\b[\s,.!?]*""", RegexOption.IGNORE_CASE)
+
+        /** True for "Xolo." / "Hey Zolo!": the name and nothing else. */
+        fun isOnlyWakeWord(text: String) =
+            wakeWordRe.containsMatchIn(text) && stripWakeWord(text).isBlank()
 
         /** "Xolo, what time is it?" → "what time is it?" */
         fun stripWakeWord(text: String): String {

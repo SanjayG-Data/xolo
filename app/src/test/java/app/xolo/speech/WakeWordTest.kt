@@ -17,6 +17,15 @@ class WakeWordTest {
     }
 
     @Test
+    fun onlyTheWakeWordIsRecognized() {
+        assertEquals(true, Ears.isOnlyWakeWord("Xolo."))
+        assertEquals(true, Ears.isOnlyWakeWord("Hey Zolo!"))
+        assertEquals(false, Ears.isOnlyWakeWord("Xolo, what time is it?"))
+        assertEquals(false, Ears.isOnlyWakeWord(""))
+        assertEquals(false, Ears.isOnlyWakeWord("Hello"))
+    }
+
+    @Test
     fun wordsThatOnlyStartLikeTheWakeWordAreKept() {
         assertEquals("Solomon is here", Ears.stripWakeWord("Solomon is here"))
         assertEquals("I like solo trips", Ears.stripWakeWord("I like solo trips"))
