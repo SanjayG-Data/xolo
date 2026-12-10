@@ -1,0 +1,74 @@
+package app.xolo.brain
+
+import android.os.SystemClock
+import app.xolo.debug.XoloLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * The central state machine. Everything that happens to Xolo becomes a call here,
+ * and everything that shows Xolo (the face, later the voice and body) follows [state].
+ *
+ * Phase 1 only has reactions, sleep and wake. Later phases add listening, thinking,
+ * speaking, overheating and so on.
+ */
+class PetBrain(private val scope: CoroutineScope) {
+
+    private val _state = MutableStateFlow(PetSnapshot())
+    val state: StateFlow<PetSnapshot> = _state.asStateFlow()
+
+    private val _faceEvents = MutableSharedFlow<FaceEvent>(extraBufferCapacity = 8)
+    val faceEvents: SharedFlow<FaceEvent> = _faceEvents.asSharedFlow()
+
+    private var reactionJob: Job? = null
+
+    /** Show [emotion] for [holdMs], then calm down to neutral. */
+    fun react(emotion: Emotion, holdMs: Long = 8_000) {
+        reactionJob?.cancel()
+        _state.update {
+            it.copy(state = PetState.REACTING, emotion = emotion, lastInteractionAt = now())
+        }
+        XoloLog.i(TAG, "react ${emotion.tag}")
+        reactionJob = scope.launch {
+            delay(holdMs)
+            _state.update { it.copy(state = PetState.IDLE, emotion = Emotion.NEUTRAL) }
+        }
+    }
+
+    fun sleep() {
+        reactionJob?.cancel()
+        _state.update { it.copy(state = PetState.SLEEPING, emotion = Emotion.SLEEPY) }
+        XoloLog.i(TAG, "sleep")
+    }
+
+    fun wake() {
+        reactionJob?.cancel()
+        _state.update {
+            it.copy(state = PetState.IDLE, emotion = Emotion.NEUTRAL, lastInteractionAt = now())
+        }
+        XoloLog.i(TAG, "wake")
+    }
+
+    /** Someone touched or used the app: keeps the screen bright for a while. */
+    fun touch() {
+        _state.update { it.copy(lastInteractionAt = now()) }
+    }
+
+    fun faceEvent(event: FaceEvent) {
+        _faceEvents.tryEmit(event)
+        touch()
+    }
+
+    private fun now() = SystemClock.elapsedRealtime()
+
+    private companion object { const val TAG = "Brain" }
+}

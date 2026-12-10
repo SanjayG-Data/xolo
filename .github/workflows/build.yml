@@ -65,7 +65,7 @@ jobs:
           fi
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/xolo.jks"
 
-      - name: Build release APK
+      - name: Run tests and build release APK
         env:
           XOLO_VERSION_CODE: ${{ steps.ver.outputs.code }}
           XOLO_VERSION_NAME: ${{ steps.ver.outputs.name }}
@@ -73,7 +73,7 @@ jobs:
           XOLO_KEYSTORE_PASSWORD: ${{ secrets.XOLO_KEYSTORE_PASSWORD }}
           XOLO_KEY_ALIAS: xolo  # not secret; keeping it public stops GitHub hiding the word "xolo" in logs
           XOLO_KEY_PASSWORD: ${{ secrets.XOLO_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --stacktrace
+        run: gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace
 
       - name: Safety checks (offline, signed, 16 KB pages)
         id: apk
