@@ -10,6 +10,7 @@ import app.xolo.debug.XoloLog
 import app.xolo.llm.LanguageModel
 import app.xolo.llm.LiteRtLanguageModel
 import app.xolo.models.ModelStore
+import app.xolo.speech.Chime
 import app.xolo.speech.Ears
 import app.xolo.speech.Speaker
 import app.xolo.speech.SpeechStore
@@ -62,8 +63,14 @@ class XoloApp : Application() {
         chat = ChatController(appScope, brain, llm, prompts, speaker)
 
         // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
-        ears.onListening = { brain.listening() }
-        ears.onGaveUp = { if (brain.state.value.state == PetState.LISTENING) brain.calm() }
+        val chime = Chime()
+        ears.onListening = { brain.listening(); chime.listening() }
+        ears.onGaveUp = {
+            if (brain.state.value.state == PetState.LISTENING) {
+                brain.calm()
+                chime.gaveUp()
+            }
+        }
         ears.onUtterance = { heard -> chat.send(heard.text, heard) }
         chat.onVoiceTurnDone = { ears.followUp() }
         // Half-duplex: the microphone is ignored while Xolo thinks or talks.

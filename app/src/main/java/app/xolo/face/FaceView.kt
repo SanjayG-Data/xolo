@@ -66,6 +66,7 @@ fun FaceView(
     val driftX = remember { Animatable(0f) }
     val driftY = remember { Animatable(0f) }
     val yawn = remember { Animatable(0f) }
+    val listenPulse = remember { Animatable(0f) }
     var time by remember { mutableFloatStateOf(0f) }
 
     val sleeping = snapshot.state == PetState.SLEEPING
@@ -109,6 +110,16 @@ fun FaceView(
                 launch { gazeX.animateTo(x, look) }
                 gazeY.animateTo(y, look)
             }
+        }
+    }
+
+    // Listening: a slow, gentle "breathing" of the eyes, so it is obvious Xolo is waiting for you.
+    val listening = snapshot.state == PetState.LISTENING
+    LaunchedEffect(listening) {
+        if (!listening) { listenPulse.animateTo(0f, tween(250)); return@LaunchedEffect }
+        while (isActive) {
+            listenPulse.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+            listenPulse.animateTo(0f, tween(650, easing = FastOutSlowInEasing))
         }
     }
 
@@ -164,6 +175,9 @@ fun FaceView(
         val level = if (snapshot.state == PetState.SPEAKING) voiceLevel() else 0f
         values[FaceTarget.HEIGHT] *= 1f + 0.12f * level
         values[FaceTarget.WIDTH] *= 1f - 0.03f * level
+        val pulse = listenPulse.value
+        values[FaceTarget.HEIGHT] *= 1f + 0.07f * pulse
+        values[FaceTarget.WIDTH] *= 1f + 0.05f * pulse
         drawFace(
             values,
             anim.color.value,

@@ -61,8 +61,10 @@ data class FaceTarget(
 
         val NEUTRAL = FaceTarget()
 
-        /** Attentive: a little bigger and taller, looking straight at you. */
-        val LISTENING = FaceTarget(width = 1.08f, height = 1.18f, offsetY = -0.04f)
+        /** Attentive: clearly bigger, brighter, looking straight at you (FaceView adds a slow pulse). */
+        val LISTENING = FaceTarget(
+            width = 1.2f, height = 1.4f, offsetY = -0.06f, color = Color(0xFFA8F7FF),
+        )
 
         fun forState(state: PetState, emotion: Emotion): FaceTarget = when (state) {
             PetState.SLEEPING -> FaceTarget(open = 0.06f, offsetY = 0.15f, zzz = 1f, dim = 0.45f)

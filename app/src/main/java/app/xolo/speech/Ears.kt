@@ -269,6 +269,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         var heardSpeech = false
         var speechChunks = 0
         var chunksSinceStart = 0
+        var ignoreChunks = 0 // the "bloop" plays right after listening starts: don't count it as speech
         var silentChunks = 0
         var waitLimitChunks = 0
         var wasMuted = true
@@ -290,6 +291,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             heardSpeech = false
             speechChunks = 0
             chunksSinceStart = 0
+            ignoreChunks = (Chime.LENGTH_MS + 250) / CHUNK_MS
             silentChunks = 0
             waitLimitChunks = (if (wake) NO_SPEECH_AFTER_WAKE_MS else FOLLOW_UP_MS) / CHUNK_MS
             utterance.clear()
@@ -344,7 +346,9 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 if (capturing) {
                     utterance += samples
                     chunksSinceStart++
-                    if (speech) {
+                    if (ignoreChunks > 0) {
+                        ignoreChunks-- // audio is kept (you may already be talking), it just doesn't count
+                    } else if (speech) {
                         speechChunks++
                         if (speechChunks >= MIN_SPEECH_MS / CHUNK_MS) heardSpeech = true
                         silentChunks = 0
