@@ -58,6 +58,26 @@ class PetBrain(private val scope: CoroutineScope) {
         XoloLog.i(TAG, "wake")
     }
 
+    /** Waiting for the language model. */
+    fun thinking() {
+        reactionJob?.cancel()
+        _state.update {
+            it.copy(state = PetState.THINKING, emotion = Emotion.THINKING, lastInteractionAt = now())
+        }
+    }
+
+    /** The reply is coming in (Phase 3: spoken aloud). */
+    fun speaking(emotion: Emotion) {
+        reactionJob?.cancel()
+        _state.update { it.copy(state = PetState.SPEAKING, emotion = emotion, lastInteractionAt = now()) }
+    }
+
+    /** Back to a calm, neutral idle (e.g. a reply was stopped). */
+    fun calm() {
+        reactionJob?.cancel()
+        _state.update { it.copy(state = PetState.IDLE, emotion = Emotion.NEUTRAL, lastInteractionAt = now()) }
+    }
+
     /** Someone touched or used the app: keeps the screen bright for a while. */
     fun touch() {
         _state.update { it.copy(lastInteractionAt = now()) }

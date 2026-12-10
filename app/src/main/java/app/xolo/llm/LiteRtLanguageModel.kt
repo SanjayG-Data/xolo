@@ -1,0 +1,144 @@
+package app.xolo.llm
+
+import android.os.SystemClock
+import app.xolo.debug.XoloLog
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Google LiteRT-LM (com.google.ai.edge.litertlm, API checked against v0.20.1 sources).
+ * Tries the GPU first and falls back to the CPU if the GPU can't load the model.
+ * All engine calls run on one dedicated thread.
+ */
+class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
+
+    private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "xolo-llm") }
+        .asCoroutineDispatcher()
+
+    @Volatile private var engine: Engine? = null
+    @Volatile private var conversation: Conversation? = null
+
+    private val _status = MutableStateFlow<LlmStatus>(LlmStatus.NoModel)
+    override val status: StateFlow<LlmStatus> = _status.asStateFlow()
+    private val _stats = MutableStateFlow(LlmStats())
+    override val stats: StateFlow<LlmStats> = _stats.asStateFlow()
+
+    override suspend fun load(file: File, displayName: String) = withContext(thread) {
+        closeAll()
+        _status.value = LlmStatus.Loading(displayName)
+        XoloLog.i(TAG, "loading $displayName (${file.length() / 1_000_000} MB)")
+        val t0 = SystemClock.elapsedRealtime()
+        try {
+            val (eng, backend) = try {
+                create(file, Backend.GPU()) to "GPU"
+            } catch (gpuError: Throwable) {
+                XoloLog.w(TAG, "GPU load failed, trying CPU: ${gpuError.message}")
+                create(file, Backend.CPU()) to "CPU"
+            }
+            engine = eng
+            val ms = SystemClock.elapsedRealtime() - t0
+            _status.value = LlmStatus.Ready(displayName, backend, ms)
+            XoloLog.i(TAG, "loaded $displayName on $backend in $ms ms")
+        } catch (e: Throwable) {
+            XoloLog.e(TAG, "load failed", e)
+            _status.value = LlmStatus.Failed(displayName, e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun create(file: File, backend: Backend): Engine {
+        val e = Engine(
+            EngineConfig(
+                modelPath = file.absolutePath,
+                backend = backend,
+                cacheDir = cacheDir.absolutePath,
+            ),
+        )
+        try {
+            e.initialize()
+        } catch (t: Throwable) {
+            runCatching { e.close() }
+            throw t
+        }
+        return e
+    }
+
+    override suspend fun unload() = withContext(thread) {
+        closeAll()
+        _status.value = LlmStatus.NoModel
+    }
+
+    override suspend fun newConversation(systemPrompt: String, maxReplyTokens: Int) = withContext(thread) {
+        val eng = engine ?: error("No model loaded")
+        conversation?.let { runCatching { it.close() } }
+        conversation = null
+        val base = ConversationConfig(
+            systemInstruction = Contents.of(systemPrompt),
+            samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.8),
+            maxOutputToken = maxReplyTokens,
+            // Gemma 4 can "think" before answering; that is slow, and Xolo should answer quickly.
+            thinkingConfig = ThinkingConfig(enableThinking = false),
+        )
+        conversation = try {
+            eng.createConversation(base)
+        } catch (e: Throwable) {
+            XoloLog.w(TAG, "conversation with thinking config failed, retrying without: ${e.message}")
+            eng.createConversation(base.copy(thinkingConfig = null))
+        }
+        XoloLog.i(TAG, "new conversation")
+    }
+
+    override fun generate(text: String): Flow<String> = flow {
+        val conv = conversation ?: error("No conversation")
+        val t0 = SystemClock.elapsedRealtime()
+        var first = -1L
+        var pieces = 0
+        conv.sendMessageAsync(text).collect { message ->
+            val piece = message.toString()
+            if (piece.isNotEmpty()) {
+                if (first < 0) first = SystemClock.elapsedRealtime()
+                pieces++
+                emit(piece)
+            }
+        }
+        val end = SystemClock.elapsedRealtime()
+        val decodeSeconds = (end - first) / 1000.0
+        _stats.value = LlmStats(
+            firstTokenMs = if (first >= 0) first - t0 else null,
+            tokensPerSecond = if (pieces > 1 && decodeSeconds > 0) (pieces - 1) / decodeSeconds else null,
+            pieces = pieces,
+            contextTokens = runCatching { conv.getTokenCount() }.getOrNull(),
+        )
+        XoloLog.i(TAG, "reply: first piece ${_stats.value.firstTokenMs} ms, " +
+            "%.1f pieces/s, %d pieces, context %s tokens".format(
+                _stats.value.tokensPerSecond ?: 0.0, pieces, _stats.value.contextTokens))
+    }.flowOn(thread)
+
+    override fun cancel() {
+        runCatching { conversation?.cancelProcess() }
+    }
+
+    private fun closeAll() {
+        conversation?.let { runCatching { it.close() } }
+        conversation = null
+        engine?.let { runCatching { it.close() } }
+        engine = null
+    }
+
+    private companion object { const val TAG = "LLM" }
+}

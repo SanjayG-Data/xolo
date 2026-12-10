@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,13 +50,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.xolo.brain.PetBrain
 import app.xolo.brain.PetSnapshot
 import app.xolo.brain.PetState
 import app.xolo.debug.CrashReporter
 import app.xolo.debug.DebugOverlay
 import app.xolo.debug.shareText
 import app.xolo.face.FaceView
+import app.xolo.models.ModelsScreen
+import app.xolo.brain.PromptEditorScreen
 import kotlinx.coroutines.delay
 
 /** Screen brightness levels (0..1). Low on purpose: the phone is on all day. */
@@ -68,12 +72,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val brain = (application as XoloApp).brain
+        val app = application as XoloApp
+        val brain = app.brain
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
+                // Light text everywhere (without this, plain Text is black on our dark screens).
+                CompositionLocalProvider(LocalContentColor provides Color(0xFFE8EAED)) {
                 val snap by brain.state.collectAsStateWithLifecycle()
                 var overlayOpen by rememberSaveable { mutableStateOf(false) }
+                var screen by rememberSaveable { mutableStateOf(Screen.FACE) }
+                BackHandler(enabled = screen != Screen.FACE) { screen = Screen.FACE }
                 var crashText by remember { mutableStateOf(CrashReporter.pending(this)) }
 
                 // Brightness: bright while used, dim when idle, nearly off while asleep.
@@ -81,7 +90,7 @@ class MainActivity : ComponentActivity() {
                     while (true) { delay(5_000); value = SystemClock.elapsedRealtime() }
                 }
                 val targetBrightness = when {
-                    overlayOpen -> BRIGHT_ACTIVE
+                    overlayOpen || screen != Screen.FACE -> BRIGHT_ACTIVE
                     snap.state == PetState.SLEEPING -> BRIGHT_SLEEP
                     tick - snap.lastInteractionAt < IDLE_AFTER_MS -> BRIGHT_ACTIVE
                     else -> BRIGHT_IDLE
@@ -98,23 +107,27 @@ class MainActivity : ComponentActivity() {
 
                 BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
                     val landscape = maxWidth > maxHeight
-                    if (!overlayOpen) {
-                        FaceArea(snap, brain, Modifier.fillMaxSize())
+                    if (screen == Screen.MODELS) {
+                        ModelsScreen(app) { screen = Screen.FACE }
+                    } else if (screen == Screen.PROMPT) {
+                        PromptEditorScreen(app.prompts, app.chat) { screen = Screen.FACE }
+                    } else if (!overlayOpen) {
+                        FaceArea(snap, app, Modifier.fillMaxSize())
                     } else if (landscape) {
                         Row(Modifier.fillMaxSize()) {
-                            FaceArea(snap, brain, Modifier.weight(0.45f).fillMaxHeight())
-                            DebugOverlay(snap, brain, { overlayOpen = false }, Modifier.weight(0.55f).fillMaxHeight())
+                            FaceArea(snap, app, Modifier.weight(0.45f).fillMaxHeight())
+                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, Modifier.weight(0.55f).fillMaxHeight())
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            FaceArea(snap, brain, Modifier.weight(0.4f).fillMaxWidth())
-                            DebugOverlay(snap, brain, { overlayOpen = false }, Modifier.weight(0.6f).fillMaxWidth())
+                            FaceArea(snap, app, Modifier.weight(0.4f).fillMaxWidth())
+                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, Modifier.weight(0.6f).fillMaxWidth())
                         }
                     }
 
                     // Invisible hot corner: triple-tap the top-left to open/close the debug overlay.
                     val taps = remember { TapCounter() }
-                    Box(
+                    if (screen == Screen.FACE) Box(
                         Modifier.align(Alignment.TopStart).size(96.dp).pointerInput(Unit) {
                             detectTapGestures(onTap = {
                                 if (taps.tap()) { overlayOpen = !overlayOpen; brain.touch() }
@@ -151,6 +164,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                } // CompositionLocalProvider
             }
         }
     }
@@ -174,13 +188,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The face, plus touch: a tap wakes Xolo up if asleep (more touch reactions in Phase 4). */
+private enum class Screen { FACE, MODELS, PROMPT }
+
+/** The face, plus touch: a tap wakes Xolo if asleep, or stops it talking (more touch in Phase 4). */
 @Composable
-private fun FaceArea(snap: PetSnapshot, brain: PetBrain, modifier: Modifier) {
+private fun FaceArea(snap: PetSnapshot, app: XoloApp, modifier: Modifier) {
+    val brain = app.brain
     Box(
         modifier.pointerInput(Unit) {
             detectTapGestures(onTap = {
-                if (brain.state.value.state == PetState.SLEEPING) brain.wake() else brain.touch()
+                when (brain.state.value.state) {
+                    PetState.SLEEPING -> brain.wake()
+                    PetState.THINKING, PetState.SPEAKING -> app.chat.stop() // tap = "stop talking"
+                    else -> brain.touch()
+                }
             })
         },
     ) {

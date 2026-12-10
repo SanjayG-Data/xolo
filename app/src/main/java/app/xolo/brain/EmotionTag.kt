@@ -2,8 +2,14 @@ package app.xolo.brain
 
 /**
  * Reads the emotion tag at the start of a reply, e.g. `[happy] Hey, you're back!`.
- * Robust against: missing tag, unknown tag, odd spacing/case, markdown around the tag,
- * and extra tags later in the text (they are removed so they are never spoken).
+ *
+ * Robust against what small models actually write:
+ *  - `[happy] Hi`, `**[happy]** Hi`, `[ Happy ]Hi`
+ *  - `(happy) Hi`
+ *  - `happy. Hi`, `Happy: Hi`, `happy - Hi`, `happy` + new line (seen from Gemma 4 E2B on the S23)
+ *  - missing or unknown tag → neutral (an unknown *bare* word is kept as normal text,
+ *    so "Hi! I'm Xolo" stays intact)
+ *  - extra `[tags]` later in the text are removed so they are never spoken.
  */
 object EmotionTag {
 
@@ -15,15 +21,47 @@ object EmotionTag {
         val tagWasValid: Boolean,
     )
 
-    private val leadingTag = Regex("""^[\s*_"'`]*\[\s*([A-Za-z]+)\s*][\s*_"'`]*""")
+    private const val LEAD = """^[\s*_"'`]*"""
+    private val bracketTag = Regex("""$LEAD\[\s*([A-Za-z]+)\s*][\s*_"'`]*""")
+    private val parenTag = Regex("""$LEAD\(\s*([A-Za-z]+)\s*\)[\s*_"'`.:!,;—–-]*""")
+    private val bareTag = Regex("""$LEAD([A-Za-z]+)[*_]*[ \t]*(?:[.:!,;—–-]+[\s*_]*|\r?\n\s*)""")
     private val anyTag = Regex("""\[\s*[A-Za-z]+\s*]""")
     private val spaces = Regex("""\s{2,}""")
 
     fun parse(raw: String): Parsed {
-        val match = leadingTag.find(raw)
-        val emotion = match?.let { Emotion.fromTag(it.groupValues[1]) }
-        val rest = if (match != null) raw.substring(match.range.last + 1) else raw
+        var emotion: Emotion? = null
+        var rest = raw
+
+        val bracket = bracketTag.find(raw)
+        if (bracket != null) {
+            // Brackets mean "this is a tag", so drop it even if the word is unknown.
+            emotion = Emotion.fromTag(bracket.groupValues[1])
+            rest = raw.substring(bracket.range.last + 1)
+        } else {
+            val other = parenTag.find(raw) ?: bareTag.find(raw)
+            val known = other?.let { Emotion.fromTag(it.groupValues[1]) }
+            if (other != null && known != null) {
+                emotion = known
+                rest = raw.substring(other.range.last + 1)
+            }
+        }
         val clean = rest.replace(anyTag, " ").replace(spaces, " ").trim()
         return Parsed(emotion ?: Emotion.NEUTRAL, clean, emotion != null)
+    }
+
+    /**
+     * While a reply streams in: true once we can tell whether it starts with a tag,
+     * so the face can change at the right moment.
+     */
+    fun isDecided(raw: CharSequence): Boolean {
+        val s = raw.trimStart()
+        if (s.isEmpty()) return false
+        if (s.length > 40) return true
+        return when (s[0]) {
+            '[' -> s.contains(']')
+            '(' -> s.contains(')')
+            '*', '_', '"', '\'', '`' -> s.any { it.isLetter() } && s.dropWhile { !it.isLetter() }.any { !it.isLetter() }
+            else -> s.any { !it.isLetter() } // the first word is complete
+        }
     }
 }
