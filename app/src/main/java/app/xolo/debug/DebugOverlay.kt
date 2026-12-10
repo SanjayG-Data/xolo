@@ -35,10 +35,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.xolo.BuildConfig
+import app.xolo.XoloApp
+import app.xolo.llm.LlmStatus
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.xolo.brain.Emotion
-import app.xolo.brain.EmotionTag
 import app.xolo.brain.FaceEvent
-import app.xolo.brain.PetBrain
 import app.xolo.brain.PetSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,11 +54,17 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DebugOverlay(
     snapshot: PetSnapshot,
-    brain: PetBrain,
+    app: XoloApp,
     onClose: () -> Unit,
+    onOpenModels: () -> Unit,
+    onOpenPrompt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val brain = app.brain
+    val chatUi by app.chat.ui.collectAsStateWithLifecycle()
+    val llmStatus by app.llm.status.collectAsStateWithLifecycle()
+    val llmStats by app.llm.stats.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val stats by produceState<DeviceStats?>(null) {
         while (true) {
@@ -66,7 +73,6 @@ fun DebugOverlay(
         }
     }
     var typed by remember { mutableStateOf("") }
-    var reply by remember { mutableStateOf("") }
     var verbose by remember { mutableStateOf(XoloLog.verbose) }
 
     Column(
@@ -90,7 +96,15 @@ fun DebugOverlay(
                 appendLine("State:    ${snapshot.state}")
                 appendLine("Emotion:  ${snapshot.emotion.tag}")
                 appendLine("Heard:    —  (voice comes in Phase 3)")
-                appendLine("LLM:      —  tokens/s (brain comes in Phase 2)")
+                appendLine("Brain:    " + when (val st = llmStatus) {
+                    LlmStatus.NoModel -> "no model (tap Brain models)"
+                    is LlmStatus.Loading -> "loading ${st.model}…"
+                    is LlmStatus.Ready -> "${st.model} on ${st.backend}, loaded in %.1f s".format(st.loadMs / 1000.0)
+                    is LlmStatus.Failed -> "FAILED ${st.model}: ${st.message}"
+                })
+                appendLine("Speed:    first piece ${llmStats.firstTokenMs?.let { "$it ms" } ?: "—"}, " +
+                    "${llmStats.tokensPerSecond?.let { "%.1f tokens/s".format(it) } ?: "— tokens/s"} " +
+                    "(${llmStats.pieces} pieces), context ${llmStats.contextTokens ?: "—"} tokens")
                 appendLine("Latency:  wake→end-of-speech —, →first token —, →first audio —")
                 if (s == null) {
                     append("Phone:    reading…")
@@ -125,22 +139,28 @@ fun DebugOverlay(
             value = typed,
             onValueChange = { typed = it; brain.touch() },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("e.g. [love] Hello!") },
+            placeholder = { Text("Say something to Xolo…") },
             singleLine = true,
         )
-        Button(
-            onClick = {
-                XoloLog.v("Debug") { "typed: $typed" }
-                val parsed = EmotionTag.parse(typed)
-                if (parsed.tagWasValid) brain.react(parsed.emotion) else brain.touch()
-                reply = "Brain not connected yet (Phase 2). " +
-                    if (parsed.tagWasValid) "Tag [${parsed.emotion.tag}] shown on the face."
-                    else "Start with a tag like [happy] to test the face."
-                typed = ""
-            },
-            modifier = Modifier.padding(top = 6.dp),
-        ) { Text("Send") }
-        if (reply.isNotEmpty()) Text(reply, fontSize = 13.sp, color = Color(0xFFB0BEC5))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            Button(
+                onClick = { app.chat.send(typed); typed = "" },
+                enabled = typed.isNotBlank(),
+            ) { Text("Send") }
+            if (chatUi.busy) OutlinedButton(onClick = { app.chat.stop() }) { Text("Stop") }
+        }
+        if (chatUi.userText.isNotEmpty()) {
+            Text("You: ${chatUi.userText}", fontSize = 13.sp, color = Color(0xFFB0BEC5))
+        }
+        if (chatUi.busy && chatUi.reply.isEmpty()) Text("Xolo is thinking…", fontSize = 14.sp)
+        if (chatUi.reply.isNotEmpty()) Text("Xolo: ${chatUi.reply}", fontSize = 15.sp)
+        chatUi.error?.let { Text(it, fontSize = 13.sp, color = Color(0xFFFF8A80)) }
+
+        Section("Brain")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = onOpenModels) { Text("Brain models…") }
+            OutlinedButton(onClick = onOpenPrompt) { Text("Personality…") }
+        }
 
         Section("Debug log")
         Row(verticalAlignment = Alignment.CenterVertically) {

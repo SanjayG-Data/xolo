@@ -24,6 +24,8 @@ android {
         targetSdk = 37
         versionCode = ciVersionCode
         versionName = ciVersionName
+        // 64-bit ARM only: every phone strong enough for an on-device LLM is arm64.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
@@ -64,6 +66,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
+    implementation(libs.litertlm.android)
 
     testImplementation(libs.junit)
 }
