@@ -1,0 +1,24 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+local.properties
+captures/
+.cxx/
+.externalNativeBuild/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Secrets: NEVER commit signing keys or model files
+*.jks
+*.keystore
+keystore.properties
+*.litertlm
+*.gguf
+*.onnx
+*.tflite
