@@ -1,0 +1,64 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    // No org.jetbrains.kotlin.android: AGP 9+ has Kotlin built in.
+}
+
+// Version comes from the CI build (see .github/workflows/build.yml).
+// versionCode must always go up, so it is the GitHub Actions run number.
+val ciVersionCode = (System.getenv("XOLO_VERSION_CODE") ?: "1").toInt()
+val ciVersionName = System.getenv("XOLO_VERSION_NAME") ?: "0.0.0-local"
+val keystorePath: String? = System.getenv("XOLO_KEYSTORE_PATH")
+
+android {
+    namespace = "app.xolo"
+    compileSdk = 37
+
+    defaultConfig {
+        // NEVER change applicationId: a new id = a different app (memory would not carry over).
+        applicationId = "app.xolo"
+        minSdk = 31
+        targetSdk = 37
+        versionCode = ciVersionCode
+        versionName = ciVersionName
+    }
+
+    signingConfigs {
+        create("release") {
+            // Filled from GitHub Actions secrets. The key file never lives in the repo.
+            if (keystorePath != null) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("XOLO_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("XOLO_KEY_ALIAS")
+                keyPassword = System.getenv("XOLO_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material3)
+}
