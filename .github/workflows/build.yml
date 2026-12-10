@@ -21,6 +21,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash  # runs with -e -o pipefail: any failed check fails the build
     steps:
       - uses: actions/checkout@v7
 
@@ -68,7 +71,7 @@ jobs:
           XOLO_VERSION_NAME: ${{ steps.ver.outputs.name }}
           XOLO_KEYSTORE_PATH: ${{ runner.temp }}/xolo.jks
           XOLO_KEYSTORE_PASSWORD: ${{ secrets.XOLO_KEYSTORE_PASSWORD }}
-          XOLO_KEY_ALIAS: ${{ secrets.XOLO_KEY_ALIAS }}
+          XOLO_KEY_ALIAS: xolo  # not secret; keeping it public stops GitHub hiding the word "xolo" in logs
           XOLO_KEY_PASSWORD: ${{ secrets.XOLO_KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace
 
@@ -93,7 +96,8 @@ jobs:
           grep -q 'CN=Xolo' sig.txt || { echo "::error::APK is not signed with the Xolo key"; exit 1; }
 
           echo "--- 16 KB page alignment:"
-          "$BT/zipalign" -c -P 16 -v 4 "$out" | tail -3
+          "$BT/zipalign" -c -P 16 -v 4 "$out" > align.txt || { tail -20 align.txt; echo "::error::Native libraries are not 16 KB aligned"; exit 1; }
+          tail -1 align.txt
 
           echo "file=$out" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$out" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
