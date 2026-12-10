@@ -179,10 +179,8 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
         tmp.outputStream().buffered().use { o ->
             base.inputStream().buffered().use { it.copyTo(o) }
             val endsWithNewline = base.length() > 0 &&
-                java.io.RandomAccessFile(base, "r").use { f -> f.seek(base.length() - 1); f.read() == '
-'.code }
-            if (!endsWithNewline) o.write('
-'.code)
+                java.io.RandomAccessFile(base, "r").use { f -> f.seek(base.length() - 1); f.read() == NEWLINE }
+            if (!endsWithNewline) o.write(NEWLINE)
             o.write(SpeechCatalog.EXTRA_LEXICON.toByteArray(Charsets.UTF_8))
         }
         out.delete()
@@ -344,5 +342,8 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
         }.onFailure { XoloLog.w(TAG, "pitch not supported: ${it.message}") }
     }
 
-    private companion object { const val TAG = "Voice" }
+    private companion object {
+        const val TAG = "Voice"
+        const val NEWLINE = 10 // the byte for a line break
+    }
 }
