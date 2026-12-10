@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -60,6 +61,7 @@ import app.xolo.debug.DebugOverlay
 import app.xolo.debug.shareText
 import app.xolo.face.FaceView
 import app.xolo.models.ModelsScreen
+import app.xolo.speech.EarsMode
 import app.xolo.brain.PromptEditorScreen
 import kotlinx.coroutines.delay
 
@@ -71,9 +73,8 @@ private const val IDLE_AFTER_MS = 60_000L
 private const val OVERLAY_AUTO_CLOSE_MS = 120_000L
 
 class MainActivity : ComponentActivity() {
-    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        (application as XoloApp).ears.setPermission(granted)
-    }
+    /** Shows Android's "Allow Xolo to record audio?" question (set up inside setContent). */
+    private var askMic: () -> Unit = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +88,17 @@ class MainActivity : ComponentActivity() {
                 // Light text everywhere (without this, plain Text is black on our dark screens).
                 CompositionLocalProvider(LocalContentColor provides Color(0xFFE8EAED)) {
                 val snap by brain.state.collectAsStateWithLifecycle()
+
+                // Microphone permission: asked once per start, when the ears are ready but not allowed.
+                val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                    app.ears.setPermission(it)
+                }
+                askMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                val earsMode by app.ears.mode.collectAsStateWithLifecycle()
+                var askedMic by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(earsMode) {
+                    if (earsMode == EarsMode.NO_PERMISSION && !askedMic) { askedMic = true; askMic() }
+                }
                 var overlayOpen by rememberSaveable { mutableStateOf(false) }
                 var screen by rememberSaveable { mutableStateOf(Screen.FACE) }
                 BackHandler(enabled = screen != Screen.FACE) { screen = Screen.FACE }
@@ -179,9 +191,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val ears = (application as XoloApp).ears
-        val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        ears.setPermission(granted)
-        if (!granted && ears.enabled && ears.modelsInstalled()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        ears.setPermission(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         // Android only lets an app use the microphone while it is on screen (until Phase 6 adds
         // a background service), so the ears pause when Xolo is not visible.
         ears.setForeground(true)
@@ -193,7 +203,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Asks for the microphone (used by the debug overlay when the ears are switched on). */
-    fun askMicPermission() = micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    fun askMicPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) askMic()
+    }
 
     override fun onResume() {
         super.onResume()
