@@ -22,3 +22,6 @@ keystore.properties
 *.gguf
 *.onnx
 *.tflite
+
+# Downloaded by CI (too big for git)
+app/libs/*.aar

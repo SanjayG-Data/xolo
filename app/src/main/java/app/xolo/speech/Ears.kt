@@ -1,0 +1,459 @@
+package app.xolo.speech
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.SystemClock
+import app.xolo.debug.XoloLog
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.Vad
+import com.k2fsa.sherpa.onnx.VadModelConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.Executors
+
+enum class EarsMode(val label: String) {
+    OFF("off"),
+    MISSING_MODELS("speech files missing"),
+    NO_PERMISSION("no microphone permission"),
+    PAUSED("paused (app not on screen)"),
+    LOADING("loading…"),
+    WAITING("waiting for \"Xolo\""),
+    LISTENING("listening…"),
+    TRANSCRIBING("turning speech into text…"),
+    MUTED("muted while Xolo thinks/talks"),
+    FAILED("failed"),
+}
+
+/** One thing that was said to Xolo, with timings for the latency line. */
+data class Utterance(val text: String, val endOfSpeechAt: Long, val sttMs: Long, val byWakeWord: Boolean)
+
+/**
+ * The microphone side of Xolo. Audio stays in memory only and is never saved or logged.
+ *
+ * 1. Voice detection (Silero VAD) runs on every 32 ms of sound. It is cheap.
+ * 2. Only while someone is talking, the wake-word detector hears the last ~1 s and what follows.
+ * 3. After "Xolo", everything until a short pause is turned into text (Moonshine) and handed on.
+ * Half-duplex: while Xolo thinks or talks, the microphone is ignored (so it doesn't hear itself).
+ */
+class Ears(context: Context, private val scope: CoroutineScope, private val speechDir: File) {
+
+    private val prefs = context.applicationContext.getSharedPreferences("xolo_ears", Context.MODE_PRIVATE)
+    private val thread = Executors.newSingleThreadExecutor { Thread(it, "xolo-ears") }.asCoroutineDispatcher()
+
+    private val _mode = MutableStateFlow(EarsMode.OFF)
+    val mode: StateFlow<EarsMode> = _mode.asStateFlow()
+    private val _detail = MutableStateFlow("")
+    val detail: StateFlow<String> = _detail.asStateFlow()
+
+    /** Last thing heard (shown in the debug overlay as "Heard:"). */
+    private val _heard = MutableStateFlow("")
+    val heard: StateFlow<String> = _heard.asStateFlow()
+
+    var enabled: Boolean = prefs.getBoolean("enabled", true)
+        private set
+    /** 1 (hard to trigger) .. 5 (very easy to trigger). */
+    var sensitivity: Int = prefs.getInt("sensitivity", 3)
+        private set
+    @Volatile private var permission = false
+    @Volatile private var foreground = false
+
+    @Volatile private var muted = false
+    @Volatile private var unmuteAt = 0L
+    @Volatile private var followUpRequested = false
+    @Volatile private var cancelRequested = false
+    @Volatile private var kwsDirty = true
+
+    /** Called (on the main thread) when Xolo starts listening, gives up, or heard something. */
+    var onListening: () -> Unit = {}
+    var onGaveUp: () -> Unit = {}
+    var onUtterance: (Utterance) -> Unit = {}
+
+    private var job: Job? = null
+
+    // Models: created and used only on the ears thread.
+    private var kws: KeywordSpotter? = null
+    private var vad: Vad? = null
+    private var stt: OfflineRecognizer? = null
+
+    fun setEnabled(on: Boolean) {
+        enabled = on
+        prefs.edit().putBoolean("enabled", on).apply()
+        XoloLog.i(TAG, "ears ${if (on) "on" else "off"}")
+        refresh()
+    }
+
+    fun setSensitivity(level: Int) {
+        sensitivity = level.coerceIn(1, 5)
+        prefs.edit().putInt("sensitivity", sensitivity).apply()
+        kwsDirty = true
+    }
+
+    fun setPermission(granted: Boolean) {
+        if (permission == granted) return
+        permission = granted
+        refresh()
+    }
+
+    fun setForeground(fg: Boolean) {
+        if (foreground == fg) return
+        foreground = fg
+        refresh()
+    }
+
+    /** True while Xolo is thinking or talking: ignore the microphone. */
+    fun setMuted(m: Boolean) {
+        if (m) muted = true else if (muted) { muted = false; unmuteAt = SystemClock.elapsedRealtime() + UNMUTE_DELAY_MS }
+    }
+
+    /** After Xolo answered a spoken question: listen for a few seconds without the wake word. */
+    fun followUp() { followUpRequested = true }
+
+    /** A tap on the face while listening: stop listening. */
+    fun cancelListening() { cancelRequested = true }
+
+    fun modelsInstalled() = listOf(SpeechCatalog.KWS, SpeechCatalog.VAD, SpeechCatalog.STT)
+        .all { spec -> spec.keep.all { File(File(speechDir, spec.id), it).isFile } }
+
+    /** Start or stop the microphone loop to match the current settings. */
+    fun refresh() {
+        job?.cancel()
+        job = null
+        val reason = when {
+            !enabled -> EarsMode.OFF
+            !modelsInstalled() -> EarsMode.MISSING_MODELS
+            !permission -> EarsMode.NO_PERMISSION
+            !foreground -> EarsMode.PAUSED
+            else -> null
+        }
+        if (reason != null) {
+            _mode.value = reason
+            if (reason != EarsMode.PAUSED) scope.launch(thread) { releaseModels() }
+            return
+        }
+        job = scope.launch(thread) {
+            try {
+                loop()
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                XoloLog.e(TAG, "ears failed", e)
+                _detail.value = e.message ?: e.javaClass.simpleName
+                _mode.value = EarsMode.FAILED
+                releaseModels()
+            }
+        }
+    }
+
+    private fun loadModels() {
+        val t0 = SystemClock.elapsedRealtime()
+        if (vad == null) {
+            vad = Vad(
+                null,
+                VadModelConfig(
+                    sileroVadModelConfig = SileroVadModelConfig(
+                        model = file(SpeechCatalog.VAD, "silero_vad.onnx"),
+                        threshold = 0.5f,
+                        minSilenceDuration = 0.25f,
+                        minSpeechDuration = 0.2f,
+                        windowSize = CHUNK,
+                        maxSpeechDuration = 20f,
+                    ),
+                    sampleRate = RATE,
+                    numThreads = 1,
+                ),
+            )
+        }
+        if (kws == null || kwsDirty) {
+            kws?.release()
+            val keywords = File(speechDir, "keywords.txt").apply { writeText(SpeechCatalog.KEYWORDS) }
+            val k = SpeechCatalog.KWS
+            kws = KeywordSpotter(
+                null,
+                KeywordSpotterConfig(
+                    featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+                    modelConfig = OnlineModelConfig(
+                        transducer = OnlineTransducerModelConfig(
+                            encoder = file(k, k.keep[0]),
+                            decoder = file(k, k.keep[1]),
+                            joiner = file(k, k.keep[2]),
+                        ),
+                        tokens = file(k, "tokens.txt"),
+                        numThreads = 1,
+                        provider = "cpu",
+                    ),
+                    maxActivePaths = 4,
+                    keywordsFile = keywords.absolutePath,
+                    keywordsScore = 1.5f,
+                    keywordsThreshold = THRESHOLDS[sensitivity - 1],
+                    numTrailingBlanks = 1,
+                ),
+            )
+            kwsDirty = false
+        }
+        if (stt == null) {
+            val s = SpeechCatalog.STT
+            stt = OfflineRecognizer(
+                null,
+                OfflineRecognizerConfig(
+                    featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+                    modelConfig = OfflineModelConfig(
+                        moonshine = OfflineMoonshineModelConfig(
+                            encoder = file(s, "encoder_model.ort"),
+                            mergedDecoder = file(s, "decoder_model_merged.ort"),
+                        ),
+                        tokens = file(s, "tokens.txt"),
+                        numThreads = 4,
+                        provider = "cpu",
+                    ),
+                    decodingMethod = "greedy_search",
+                ),
+            )
+        }
+        XoloLog.i(TAG, "ears models ready in ${SystemClock.elapsedRealtime() - t0} ms " +
+            "(wake sensitivity $sensitivity = threshold ${THRESHOLDS[sensitivity - 1]})")
+    }
+
+    private fun releaseModels() {
+        kws?.release(); kws = null
+        vad?.release(); vad = null
+        stt?.release(); stt = null
+        kwsDirty = true
+    }
+
+    @SuppressLint("MissingPermission") // checked by MainActivity before setPermission(true)
+    private fun CoroutineScope.loop() {
+        _mode.value = EarsMode.LOADING
+        loadModels()
+        val vad = vad!!
+        var kws = kws!!
+        var stream: OnlineStream = kws.createStream()
+
+        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+        val rec = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_FLOAT, maxOf(minBuf, RATE * 4 / 2), // ~0.5 s buffer
+        )
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            stream.release()
+            error("microphone could not be opened")
+        }
+
+        val chunk = FloatArray(CHUNK)
+        val preRoll = ArrayDeque<FloatArray>()  // last ~1 s, always
+        val segment = ArrayDeque<FloatArray>()  // what the wake-word detector has heard (max 3 s)
+        var kwsActive = false
+        var kwsQuiet = 0
+        val utterance = ArrayList<FloatArray>()
+        var capturing = false
+        var byWakeWord = false
+        var heardSpeech = false
+        var speechChunks = 0
+        var chunksSinceStart = 0
+        var silentChunks = 0
+        var waitLimitChunks = 0
+        var wasMuted = true
+
+        fun resetWake() {
+            if (kwsActive) { kws.reset(stream); kwsActive = false }
+            segment.clear()
+            kwsQuiet = 0
+        }
+        fun stopCapture() {
+            capturing = false
+            utterance.clear()
+        }
+        fun startCapture(wake: Boolean) {
+            capturing = true
+            byWakeWord = wake
+            // Speech only counts once it lasts a moment after the wake word
+            // (so the end of "Xolo" itself doesn't end the listening at once).
+            heardSpeech = false
+            speechChunks = 0
+            chunksSinceStart = 0
+            silentChunks = 0
+            waitLimitChunks = (if (wake) NO_SPEECH_AFTER_WAKE_MS else FOLLOW_UP_MS) / CHUNK_MS
+            utterance.clear()
+            if (wake) utterance.addAll(segment) // includes "Xolo, ..." said in one go
+            resetWake()
+            preRoll.clear()
+            _mode.value = EarsMode.LISTENING
+            scope.launch { onListening() }
+        }
+
+        try {
+            rec.startRecording()
+            XoloLog.i(TAG, "microphone on")
+            while (isActive) {
+                val n = rec.read(chunk, 0, CHUNK, AudioRecord.READ_BLOCKING)
+                if (n < 0) error("microphone read error $n")
+                if (n == 0) continue
+                val samples = chunk.copyOf(n)
+
+                if (muted || SystemClock.elapsedRealtime() < unmuteAt) {
+                    if (!wasMuted) {
+                        wasMuted = true
+                        stopCapture(); resetWake(); preRoll.clear()
+                        _mode.value = EarsMode.MUTED
+                    }
+                    continue
+                }
+                if (wasMuted) {
+                    wasMuted = false
+                    vad.reset()
+                    _mode.value = EarsMode.WAITING
+                }
+                if (kwsDirty) { // sensitivity changed
+                    stream.release(); loadModels(); kws = this@Ears.kws!!; stream = kws.createStream()
+                }
+
+                vad.acceptWaveform(samples)
+                val speech = vad.isSpeechDetected()
+                while (!vad.empty()) vad.pop() // we only need "is someone talking", not the segments
+
+                if (cancelRequested) {
+                    cancelRequested = false
+                    if (capturing) { stopCapture(); _mode.value = EarsMode.WAITING; XoloLog.i(TAG, "listening cancelled") }
+                }
+                if (followUpRequested) {
+                    followUpRequested = false
+                    startCapture(wake = false)
+                    continue
+                }
+
+                if (capturing) {
+                    utterance += samples
+                    chunksSinceStart++
+                    if (speech) {
+                        speechChunks++
+                        if (speechChunks >= MIN_SPEECH_MS / CHUNK_MS) heardSpeech = true
+                        silentChunks = 0
+                    } else {
+                        silentChunks++
+                    }
+                    val chunks = utterance.size
+                    when {
+                        !heardSpeech && chunksSinceStart >= waitLimitChunks -> {
+                            XoloLog.i(TAG, "nothing said, back to waiting")
+                            stopCapture()
+                            _mode.value = EarsMode.WAITING
+                            scope.launch { onGaveUp() }
+                        }
+                        heardSpeech && silentChunks >= END_SILENCE_MS / CHUNK_MS ||
+                            chunks >= MAX_UTTERANCE_MS / CHUNK_MS -> {
+                            val endAt = SystemClock.elapsedRealtime()
+                            _mode.value = EarsMode.TRANSCRIBING
+                            val text = transcribe(utterance)
+                            val wake = byWakeWord
+                            stopCapture()
+                            val sttMs = SystemClock.elapsedRealtime() - endAt
+                            val clean = stripWakeWord(text)
+                            _heard.value = clean.ifEmpty { "(nothing understood)" }
+                            XoloLog.i(TAG, "heard ${clean.length} chars in $sttMs ms (speech-to-text)")
+                            XoloLog.v(TAG) { "heard: $text" }
+                            _mode.value = EarsMode.WAITING
+                            if (clean.isBlank()) scope.launch { onGaveUp() }
+                            else scope.launch { onUtterance(Utterance(clean, endAt, sttMs, wake)) }
+                        }
+                    }
+                    continue
+                }
+
+                // Waiting for the wake word.
+                preRoll.addLast(samples)
+                if (preRoll.size > PRE_ROLL_MS / CHUNK_MS) preRoll.removeFirst()
+                if (speech && !kwsActive) {
+                    kwsActive = true
+                    kwsQuiet = 0
+                    for (c in preRoll) { stream.acceptWaveform(c, RATE); segment.addLast(c) }
+                } else if (kwsActive) {
+                    stream.acceptWaveform(samples, RATE)
+                    segment.addLast(samples)
+                }
+                if (kwsActive) {
+                    while (segment.size > SEGMENT_MS / CHUNK_MS) segment.removeFirst()
+                    while (kws.isReady(stream)) kws.decode(stream)
+                    val keyword = kws.getResult(stream).keyword
+                    if (keyword.isNotEmpty()) {
+                        XoloLog.i(TAG, "wake word heard")
+                        startCapture(wake = true)
+                        continue
+                    }
+                    if (speech) kwsQuiet = 0 else kwsQuiet++
+                    if (kwsQuiet > KWS_TAIL_MS / CHUNK_MS) resetWake()
+                }
+            }
+        } finally {
+            runCatching { rec.stop() }
+            rec.release()
+            stream.release()
+            preRoll.clear(); segment.clear(); utterance.clear()
+            XoloLog.i(TAG, "microphone off")
+        }
+    }
+
+    private fun transcribe(chunks: List<FloatArray>): String {
+        val total = chunks.sumOf { it.size }
+        val all = FloatArray(total)
+        var at = 0
+        for (c in chunks) { c.copyInto(all, at); at += c.size }
+        val recognizer = stt ?: return ""
+        val s = recognizer.createStream()
+        return try {
+            s.acceptWaveform(all, RATE)
+            recognizer.decode(s)
+            recognizer.getResult(s).text.trim()
+        } finally {
+            s.release()
+            all.fill(0f)
+        }
+    }
+
+    private fun file(spec: SpeechModelSpec, name: String) = File(File(speechDir, spec.id), name).absolutePath
+
+    companion object {
+        private const val TAG = "Ears"
+        const val RATE = 16_000
+        const val CHUNK = 512 // 32 ms, the size Silero VAD wants
+        private const val CHUNK_MS = 32
+        private const val PRE_ROLL_MS = 1_000
+        private const val SEGMENT_MS = 3_000
+        private const val KWS_TAIL_MS = 600
+        private const val END_SILENCE_MS = 700
+        private const val MIN_SPEECH_MS = 320
+        private const val NO_SPEECH_AFTER_WAKE_MS = 6_000
+        private const val FOLLOW_UP_MS = 8_000
+        private const val MAX_UTTERANCE_MS = 15_000
+        private const val UNMUTE_DELAY_MS = 300L
+        /** Wake-word threshold per sensitivity level 1..5 (lower = triggers more easily). */
+        val THRESHOLDS = floatArrayOf(0.40f, 0.32f, 0.25f, 0.18f, 0.12f)
+
+        private val wakeWordRe =
+            Regex("""^\s*(hey\s+)?(xolo|zolo|zollo|solo|jolo|zola|xola|zoro|zoe\s*low|joe\s*low)\b[\s,.!?]*""", RegexOption.IGNORE_CASE)
+
+        /** "Xolo, what time is it?" → "what time is it?" */
+        fun stripWakeWord(text: String): String {
+            val rest = text.replace(wakeWordRe, "").trim()
+            return rest.replaceFirstChar { it.uppercaseChar() }
+        }
+    }
+}

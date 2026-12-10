@@ -4,10 +4,22 @@ Xolo is a small robot pet that lives on your phone. It sits on your desk with an
 eyes, listens for its name, talks back, and learns your daily routine. It runs **100%
 offline**: the app does not even have permission to use the internet.
 
-> Status: **Phase 2** (face + brain: typed chat with an on-device model).
+> Status: **Phase 3** (face + brain + voice: say "Xolo" and talk to it).
 
 **Importing the brain:** download the model file (see docs/RESEARCH.md), then open the
-debug panel → **Brain models…** → **Import model file…** and pick it from Downloads.
+debug panel → **Brain models…** → **Import files…** and pick it from Downloads.
+
+**Importing the voice and ears** (six files, about 205 MB in total). Download all six in
+Chrome on the phone, then import them the same way (long-press to pick several at once):
+
+| What | Link |
+|---|---|
+| Wake word | https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2 |
+| Voice detection | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx |
+| Speech-to-text | https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2 |
+| Voice: Kitten | https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_8-int8.tar.bz2 |
+| Voice: Piper | https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium-int8.tar.bz2 |
+| Pronunciation dictionary | https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt |
 
 **Secret debug panel:** tap the **top-left corner of the screen three times quickly**.
 Tap a sleeping Xolo anywhere to wake it up.

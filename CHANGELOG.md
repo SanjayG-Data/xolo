@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1 (Phase 3): the voice
+- Say "Xolo" (ZO-lo): the eyes widen and Xolo listens. After a short pause in your
+  speech it turns what you said into text on the phone, thinks, and answers out loud.
+  The first sentence is spoken while the rest is still being written.
+- After an answer, Xolo keeps listening for 8 seconds, so you can reply without "Xolo".
+- Half-duplex: the microphone is ignored while Xolo thinks or talks. Tap the face to
+  stop it talking, or to stop it listening.
+- Two voices included (Kitten and Piper). Debug panel → Voice tester: choose engine,
+  voice number, pitch and speed, and hear a test sentence.
+- Ears switch and wake-word sensitivity (1–5) in the debug panel.
+- Debug panel shows what was heard and the timings: speech → text, → first word,
+  → first sound.
+- Import several files at once; voice and hearing files are unpacked on the phone and
+  checked (SHA-256 of the downloaded file).
+- The personality now says what Xolo can and can't do (no games/timers yet).
+- New permission: microphone (asked on first start after the speech files are in).
+  Audio is processed in memory only and never saved or logged.
+
 ## 0.1 (Phase 2): the brain
 - Brain models screen: import a model file with the file picker; Xolo copies it into
   private storage, checks its size and SHA-256, and tells you when the download can be

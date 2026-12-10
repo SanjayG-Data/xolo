@@ -157,7 +157,7 @@ class ModelStore(context: Context) {
         return null
     }
 
-    private fun queryNameAndSize(uri: Uri): Pair<String, Long?> {
+    fun queryNameAndSize(uri: Uri): Pair<String, Long?> {
         var name = uri.lastPathSegment ?: "file"
         var size: Long? = null
         appContext.contentResolver.query(

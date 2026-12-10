@@ -52,7 +52,13 @@ private class FaceAnimator {
  * "clock" only runs while an animated extra (hearts, Zzz, bounce...) is visible.
  */
 @Composable
-fun FaceView(snapshot: PetSnapshot, events: Flow<FaceEvent>, modifier: Modifier = Modifier) {
+fun FaceView(
+    snapshot: PetSnapshot,
+    events: Flow<FaceEvent>,
+    modifier: Modifier = Modifier,
+    /** Loudness of Xolo's own voice (0..1); read only while drawing, so it doesn't recompose. */
+    voiceLevel: () -> Float = { 0f },
+) {
     val anim = remember { FaceAnimator() }
     val blink = remember { Animatable(1f) }
     val gazeX = remember { Animatable(0f) }
@@ -153,8 +159,13 @@ fun FaceView(snapshot: PetSnapshot, events: Flow<FaceEvent>, modifier: Modifier 
 
     Canvas(modifier.fillMaxSize()) {
         drawRect(Color.Black)
+        val values = anim.snapshot()
+        // Talking: the eyes stretch a little with the loudness of the voice.
+        val level = if (snapshot.state == PetState.SPEAKING) voiceLevel() else 0f
+        values[FaceTarget.HEIGHT] *= 1f + 0.12f * level
+        values[FaceTarget.WIDTH] *= 1f - 0.03f * level
         drawFace(
-            anim.snapshot(),
+            values,
             anim.color.value,
             IdleMotion(
                 blink = blink.value,

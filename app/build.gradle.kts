@@ -67,6 +67,10 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.litertlm.android)
+    // sherpa-onnx speech (wake word, VAD, speech-to-text, voice). The official AAR from the
+    // GitHub release is downloaded and checksum-verified by CI (see build.yml), not stored in git.
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
+    implementation(libs.commons.compress) // unpacks .tar.bz2 model archives on the phone
 
     testImplementation(libs.junit)
 }

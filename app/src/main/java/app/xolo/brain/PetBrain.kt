@@ -58,6 +58,15 @@ class PetBrain(private val scope: CoroutineScope) {
         XoloLog.i(TAG, "wake")
     }
 
+    /** Heard the wake word (or a follow-up window is open): eyes wide, waiting for words. */
+    fun listening() {
+        reactionJob?.cancel()
+        _state.update {
+            it.copy(state = PetState.LISTENING, emotion = Emotion.NEUTRAL, lastInteractionAt = now())
+        }
+        XoloLog.i(TAG, "listening")
+    }
+
     /** Waiting for the language model. */
     fun thinking() {
         reactionJob?.cancel()

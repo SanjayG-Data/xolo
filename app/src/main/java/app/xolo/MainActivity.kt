@@ -1,11 +1,14 @@
 package app.xolo
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -68,6 +71,10 @@ private const val IDLE_AFTER_MS = 60_000L
 private const val OVERLAY_AUTO_CLOSE_MS = 120_000L
 
 class MainActivity : ComponentActivity() {
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        (application as XoloApp).ears.setPermission(granted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -169,6 +176,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        val ears = (application as XoloApp).ears
+        val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ears.setPermission(granted)
+        if (!granted && ears.enabled && ears.modelsInstalled()) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        // Android only lets an app use the microphone while it is on screen (until Phase 6 adds
+        // a background service), so the ears pause when Xolo is not visible.
+        ears.setForeground(true)
+    }
+
+    override fun onStop() {
+        (application as XoloApp).ears.setForeground(false)
+        super.onStop()
+    }
+
+    /** Asks for the microphone (used by the debug overlay when the ears are switched on). */
+    fun askMicPermission() = micPermission.launch(Manifest.permission.RECORD_AUDIO)
+
     override fun onResume() {
         super.onResume()
         hideSystemBars()
@@ -200,12 +226,14 @@ private fun FaceArea(snap: PetSnapshot, app: XoloApp, modifier: Modifier) {
                 when (brain.state.value.state) {
                     PetState.SLEEPING -> brain.wake()
                     PetState.THINKING, PetState.SPEAKING -> app.chat.stop() // tap = "stop talking"
+                    PetState.LISTENING -> { app.ears.cancelListening(); brain.calm() }
                     else -> brain.touch()
                 }
             })
         },
     ) {
-        FaceView(snap, brain.faceEvents)
+        val voiceLevel by app.speaker.level.collectAsStateWithLifecycle()
+        FaceView(snap, brain.faceEvents, voiceLevel = { voiceLevel })
     }
 }
 
