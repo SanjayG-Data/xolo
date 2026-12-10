@@ -12,6 +12,17 @@ class WakeWordTest {
     }
 
     @Test
+    fun otherWakePhrasesAreRemovedToo() {
+        assertEquals("What time is it?", Ears.stripWakeWord("Hey buddy, what time is it?"))
+        assertEquals("Tell me a joke", Ears.stripWakeWord("Hello, robot. Tell me a joke"))
+        assertEquals("How are you?", Ears.stripWakeWord("Hi Nova how are you?"))
+        assertEquals(true, Ears.isOnlyWakeWord("Hey Sparky!"))
+        // A greeting without a wake name is a real message and must stay.
+        assertEquals("Hello there", Ears.stripWakeWord("Hello there"))
+        assertEquals(false, Ears.isOnlyWakeWord("Hello"))
+    }
+
+    @Test
     fun onlyTheWakeWordGivesEmptyText() {
         assertEquals("", Ears.stripWakeWord("Xolo."))
     }

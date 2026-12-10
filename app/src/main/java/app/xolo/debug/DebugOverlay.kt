@@ -44,6 +44,7 @@ import app.xolo.MainActivity
 import app.xolo.XoloApp
 import app.xolo.brain.PetProfile
 import app.xolo.speech.EarsMode
+import app.xolo.speech.SpeechCatalog
 import app.xolo.speech.VoiceEngine
 import app.xolo.speech.VoiceSettings
 import app.xolo.speech.VoiceStatus
@@ -85,6 +86,7 @@ fun DebugOverlay(
     var voice by remember { mutableStateOf(app.speaker.settings) }
     var earsOn by remember { mutableStateOf(app.ears.enabled) }
     var sensitivity by remember { mutableStateOf(app.ears.sensitivity) }
+    var wakePhrase by remember { mutableStateOf(app.ears.wakePhrase) }
     val scope = rememberCoroutineScope()
     val stats by produceState<DeviceStats?>(null) {
         while (true) {
@@ -193,7 +195,17 @@ fun DebugOverlay(
                 else if (on) (context as? MainActivity)?.askMicPermission()
             })
             Spacer(Modifier.width(8.dp))
-            Text("Listen for \"Xolo\" (green dot = microphone on)", fontSize = 13.sp)
+            Text("Listen for the wake phrase (green dot = microphone on)", fontSize = 13.sp)
+        }
+        Text("Wake phrase (what you say to wake Xolo):", fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SpeechCatalog.WAKE_PHRASES.forEach { p ->
+                if (p.id == wakePhrase.id) {
+                    Button(onClick = {}) { Text(p.label) }
+                } else {
+                    OutlinedButton(onClick = { wakePhrase = p; app.ears.setWakePhrase(p) }) { Text(p.label) }
+                }
+            }
         }
         Stepper("Wake sensitivity", "$sensitivity of 5", onMinus = {
             sensitivity = (sensitivity - 1).coerceAtLeast(1); app.ears.setSensitivity(sensitivity)
@@ -201,7 +213,7 @@ fun DebugOverlay(
             sensitivity = (sensitivity + 1).coerceAtMost(5); app.ears.setSensitivity(sensitivity)
         })
         Text(
-            "Higher = hears \"Xolo\" more easily, but may wake up by mistake.",
+            "Higher = reacts more easily, but may also wake up by mistake.",
             fontSize = 12.sp, color = Color(0xFFB0BEC5),
         )
 

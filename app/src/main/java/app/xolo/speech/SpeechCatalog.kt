@@ -120,6 +120,31 @@ object SpeechCatalog {
     /** Extra pronunciations the dictionary doesn't have (same IPA style as lexicon-en-us.txt). */
     const val EXTRA_LEXICON = "xolo || zˈ o ʊ l o ʊ\n"
 
-    /** Wake word as sounds (CMU phones of the zh-en KWS model). "ZO-lo" plus close variants. */
-    const val KEYWORDS = "Z OW1 L OW2 @XOLO\nZ OW1 L OW0 @XOLO\nZ OW1 L AH0 @XOLO\n"
+    /**
+     * Wake phrases the owner can choose in the debug panel. Written as sounds (CMU phones the
+     * zh-en KWS model knows, checked against its tokens.txt; spellings from its en.phone).
+     * Several lines = several accepted pronunciations.
+     */
+    val WAKE_PHRASES = listOf(
+        WakePhrase(
+            "xolo", "Xolo",
+            "Z OW1 L OW2 @XOLO\nZ OW1 L OW0 @XOLO\nZ OW1 L AH0 @XOLO\nS OW1 L OW2 @XOLO\nSH OW1 L OW2 @XOLO\n",
+        ),
+        WakePhrase(
+            "hey_xolo", "Hey Xolo",
+            "HH EY1 Z OW1 L OW2 @HEY_XOLO\nHH EY1 Z OW1 L OW0 @HEY_XOLO\nHH EY1 S OW1 L OW2 @HEY_XOLO\n",
+        ),
+        WakePhrase("hey_buddy", "Hey buddy", "HH EY1 B AH1 D IY0 @HEY_BUDDY\n"),
+        WakePhrase(
+            "hello_robot", "Hello robot",
+            "HH AH0 L OW1 R OW1 B AA2 T @HELLO_ROBOT\nHH EH0 L OW1 R OW1 B AA2 T @HELLO_ROBOT\n",
+        ),
+        WakePhrase("hey_sparky", "Hey Sparky", "HH EY1 S P AA1 R K IY0 @HEY_SPARKY\n"),
+        WakePhrase("hi_nova", "Hi Nova", "HH AY1 N OW1 V AH0 @HI_NOVA\n"),
+    )
+
+    fun wakePhrase(id: String?) = WAKE_PHRASES.firstOrNull { it.id == id } ?: WAKE_PHRASES[0]
 }
+
+/** A wake phrase: what the owner sees ([label]) and how it sounds ([keywords], KWS file lines). */
+data class WakePhrase(val id: String, val label: String, val keywords: String)

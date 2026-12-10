@@ -37,7 +37,7 @@ enum class EarsMode(val label: String) {
     NO_PERMISSION("no microphone permission"),
     PAUSED("paused (app not on screen)"),
     LOADING("loading…"),
-    WAITING("waiting for \"Xolo\""),
+    WAITING("waiting for the wake phrase"),
     LISTENING("listening…"),
     TRANSCRIBING("turning speech into text…"),
     MUTED("muted while Xolo thinks/talks"),
@@ -100,6 +100,17 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         prefs.edit().putBoolean("enabled", on).apply()
         XoloLog.i(TAG, "ears ${if (on) "on" else "off"}")
         refresh()
+    }
+
+    /** What to say to wake Xolo up (chosen in the debug panel). */
+    var wakePhrase: WakePhrase = SpeechCatalog.wakePhrase(prefs.getString("wake_phrase", null))
+        private set
+
+    fun setWakePhrase(phrase: WakePhrase) {
+        wakePhrase = phrase
+        prefs.edit().putString("wake_phrase", phrase.id).apply()
+        XoloLog.i(TAG, "wake phrase = ${phrase.label}")
+        kwsDirty = true
     }
 
     fun setSensitivity(level: Int) {
@@ -184,7 +195,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         }
         if (kws == null || kwsDirty) {
             kws?.release()
-            val keywords = File(speechDir, "keywords.txt").apply { writeText(SpeechCatalog.KEYWORDS) }
+            val keywords = File(speechDir, "keywords.txt").apply { writeText(wakePhrase.keywords) }
             val k = SpeechCatalog.KWS
             kws = KeywordSpotter(
                 null,
@@ -229,7 +240,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             )
         }
         XoloLog.i(TAG, "ears models ready in ${SystemClock.elapsedRealtime() - t0} ms " +
-            "(wake sensitivity $sensitivity = threshold ${THRESHOLDS[sensitivity - 1]})")
+            "(wake phrase \"${wakePhrase.label}\", sensitivity $sensitivity = threshold ${THRESHOLDS[sensitivity - 1]})")
     }
 
     private fun releaseModels() {
@@ -358,7 +369,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                     val chunks = utterance.size
                     when {
                         !heardSpeech && chunksSinceStart >= waitLimitChunks -> {
-                            XoloLog.i(TAG, "nothing said, back to waiting")
+                            XoloLog.i(TAG, "nothing said, back to waiting (${describe(utterance, speechChunks)})")
                             stopCapture()
                             _mode.value = EarsMode.WAITING
                             scope.launch { onGaveUp() }
@@ -367,6 +378,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                             chunks >= MAX_UTTERANCE_MS / CHUNK_MS -> {
                             val endAt = SystemClock.elapsedRealtime()
                             _mode.value = EarsMode.TRANSCRIBING
+                            XoloLog.i(TAG, "recorded ${describe(utterance, speechChunks)}")
                             val text = transcribe(utterance)
                             val wake = byWakeWord
                             stopCapture()
@@ -424,6 +436,23 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         }
     }
 
+    /** Length and loudness of a recording, for the log (numbers only, never the audio). */
+    private fun describe(chunks: List<FloatArray>, speechChunks: Int): String {
+        var peak = 0f
+        var sum = 0.0
+        var n = 0
+        for (c in chunks) for (v in c) {
+            val a = kotlin.math.abs(v)
+            if (a > peak) peak = a
+            sum += v * v
+            n++
+        }
+        val rms = if (n > 0) kotlin.math.sqrt(sum / n) else 0.0
+        return "%.1f s, speech %.1f s, peak %.2f, average level %.3f".format(
+            n / RATE.toFloat(), speechChunks * CHUNK_MS / 1000f, peak, rms,
+        )
+    }
+
     private fun transcribe(chunks: List<FloatArray>): String {
         val total = chunks.sumOf { it.size }
         val all = FloatArray(total)
@@ -460,8 +489,12 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         /** Wake-word threshold per sensitivity level 1..5 (lower = triggers more easily). */
         val THRESHOLDS = floatArrayOf(0.40f, 0.32f, 0.25f, 0.18f, 0.12f)
 
-        private val wakeWordRe =
-            Regex("""^\s*(hey\s+)?(xolo|zolo|zollo|solo|jolo|zola|xola|zoro|zoe\s*low|joe\s*low)\b[\s,.!?]*""", RegexOption.IGNORE_CASE)
+        /** Any wake phrase (and how speech-to-text tends to spell "Xolo") at the start of the text. */
+        private val wakeWordRe = Regex(
+            """^\s*(?:(?:hey|hi|hello|ok|okay)\b[\s,.!?]*)?""" +
+                """(?:xolo|zolo|zollo|solo|jolo|zola|xola|zoro|zoe\s*low|joe\s*low|buddy|robot|sparky|nova)\b[\s,.!?]*""",
+            RegexOption.IGNORE_CASE,
+        )
 
         /** True for "Xolo." / "Hey Zolo!": the name and nothing else. */
         fun isOnlyWakeWord(text: String) =
