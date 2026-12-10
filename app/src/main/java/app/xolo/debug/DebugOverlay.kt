@@ -213,7 +213,10 @@ fun DebugOverlay(
                 if (chosen) Button(onClick = {}) { Text(label) }
                 else OutlinedButton(onClick = {
                     voice = voice.copy(engine = e, speakerId = 0)
-                    scope.launch { app.speaker.load(voice) }
+                    scope.launch {
+                        app.speaker.load(voice)
+                        voice = app.speaker.settings // may have fallen back to the other voice
+                    }
                 }) { Text(label) }
             }
         }

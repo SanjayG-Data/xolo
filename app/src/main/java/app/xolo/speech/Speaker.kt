@@ -74,6 +74,7 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
     private val playThread = Executors.newSingleThreadExecutor { Thread(it, "xolo-play") }.asCoroutineDispatcher()
 
     @Volatile private var tts: OfflineTts? = null
+    private var fallingBack = false
     @Volatile private var track: AudioTrack? = null
     /** Frames written to [track] since it was last flushed (to know when playback has finished). */
     private var framesWritten = 0L
@@ -111,7 +112,7 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
     fun dir(spec: SpeechModelSpec) = File(speechDir, spec.id)
 
     /** Loads (or reloads) the chosen voice. Safe to call again after changing settings. */
-    suspend fun load(newSettings: VoiceSettings = settings) = withContext(ttsThread) {
+    suspend fun load(newSettings: VoiceSettings = settings): Unit = withContext(ttsThread) {
         settings = newSettings
         VoiceSettings.save(context, newSettings)
         val voiceSpec = if (newSettings.engine == VoiceEngine.KITTEN) SpeechCatalog.KITTEN else SpeechCatalog.PIPER
@@ -128,8 +129,9 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
         try {
             tts?.release()
             tts = null
-            val extra = File(speechDir, "xolo-lexicon.txt").apply { writeText(SpeechCatalog.EXTRA_LEXICON) }
-            val lexicons = "${lexicon.absolutePath},${extra.absolutePath}"
+            // One combined dictionary file: Piper (VITS) reads only a single file,
+            // unlike Kitten which accepts a comma-separated list (checked in sherpa-onnx v2.0.4).
+            val lexicons = combinedLexicon(lexicon).absolutePath
             val vd = dir(voiceSpec)
             val model = when (newSettings.engine) {
                 VoiceEngine.KITTEN -> OfflineTtsModelConfig(
@@ -157,9 +159,35 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
             XoloLog.i(TAG, "voice ${newSettings.engine} loaded in ${SystemClock.elapsedRealtime() - t0} ms, " +
                 "${engine.numSpeakers()} speakers, ${engine.sampleRate()} Hz")
         } catch (e: Throwable) {
-            XoloLog.e(TAG, "voice load failed", e)
-            _status.value = VoiceStatus.Failed(e.message ?: e.javaClass.simpleName)
+            XoloLog.e(TAG, "voice ${newSettings.engine} load failed", e)
+            _status.value = VoiceStatus.Failed("${newSettings.engine}: ${e.message ?: e.javaClass.simpleName}")
+            // Never leave Xolo silent: fall back to the other voice if it is installed.
+            val other = if (newSettings.engine == VoiceEngine.KITTEN) VoiceEngine.PIPER else VoiceEngine.KITTEN
+            val otherSpec = if (other == VoiceEngine.KITTEN) SpeechCatalog.KITTEN else SpeechCatalog.PIPER
+            if (!fallingBack && File(dir(otherSpec), "tokens.txt").exists()) {
+                XoloLog.w(TAG, "falling back to the $other voice")
+                fallingBack = true
+                try { load(newSettings.copy(engine = other, speakerId = 0)) } finally { fallingBack = false }
+            }
         }
+    }
+
+    /** lexicon-en-us.txt plus Xolo's extra words, written next to it. */
+    private fun combinedLexicon(base: File): File {
+        val out = File(speechDir, "lexicon-combined.txt")
+        val tmp = File(speechDir, "lexicon-combined.tmp")
+        tmp.outputStream().buffered().use { o ->
+            base.inputStream().buffered().use { it.copyTo(o) }
+            val endsWithNewline = base.length() > 0 &&
+                java.io.RandomAccessFile(base, "r").use { f -> f.seek(base.length() - 1); f.read() == '
+'.code }
+            if (!endsWithNewline) o.write('
+'.code)
+            o.write(SpeechCatalog.EXTRA_LEXICON.toByteArray(Charsets.UTF_8))
+        }
+        out.delete()
+        check(tmp.renameTo(out)) { "could not write the combined dictionary" }
+        return out
     }
 
     /** Change speaker/pitch/speed without reloading the model. */
