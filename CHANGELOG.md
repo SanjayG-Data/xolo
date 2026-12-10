@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1 (Phase 2): the brain
+- Brain models screen: import a model file with the file picker; Xolo copies it into
+  private storage, checks its size and SHA-256, and tells you when the download can be
+  deleted. Choose which installed model to use (balanced / smart / small).
+- Gemma 4 E2B via Google LiteRT-LM on the GPU (CPU fallback), loaded once at start.
+- Type to Xolo in the debug panel: thinking face, streamed reply, emotion from the tag.
+  Tap the face or Stop to interrupt.
+- Debug panel shows brain status, time to first word, tokens/s and context size.
+- Personality screen to edit the system prompt (with Reset to default).
+
 ## 0.1 (Phase 1): the face
 - 12 emotions with springy transitions: neutral, happy, excited, sad, surprised,
   curious, sleepy, annoyed, love (hearts), dizzy (spirals), thinking (dots),

@@ -85,3 +85,17 @@ Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/
 - **Owner's name: Sanjay.** The starting system prompt (added in Phase 2 as an editable
   file) will read "...a small, playful robot who lives on Sanjay's desk..." (the spec's
   "Home Office" was a leftover placeholder).
+
+## Phase 2 notes
+
+- LiteRT-LM 0.20.1 API was checked against the library's own sources at tag v0.20.1
+  (`Config.kt`, `Conversation.kt`, `Engine.kt`, `Message.kt`): `ThinkingConfig(enableThinking = false)`,
+  `maxOutputToken`, `sendMessageAsync(String): Flow<Message>`, `cancelProcess()`, `getTokenCount()`.
+- Model checksums (SHA-256) and sizes in `ModelCatalog.kt` come from the Hugging Face API
+  (`/api/models/<repo>/tree/main`, LFS oid) on 2026-12-10.
+- "Tokens/s" in the debug overlay counts streamed reply pieces per second; each piece is
+  usually one token, so it is a close estimate, not an exact token count.
+- **TODO (Phase 6):** LiteRT's `litert-api` pulls in `com.google.android.play:ai-delivery`
+  (Play Store model delivery), which adds FOREGROUND_SERVICE(_DATA_SYNC), WAKE_LOCK and
+  RECEIVE_BOOT_COMPLETED permissions. Xolo does not use Play delivery. Try excluding it
+  and re-test model loading on the S23. (INTERNET stays removed and is checked by CI.)
