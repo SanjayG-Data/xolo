@@ -113,6 +113,16 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         kwsDirty = true
     }
 
+    /** Also look for the wake phrase with speech-to-text (better from far away; a little more battery while people talk). */
+    @Volatile var sttWake: Boolean = prefs.getBoolean("stt_wake", true)
+        private set
+
+    fun setSttWake(on: Boolean) {
+        sttWake = on
+        prefs.edit().putBoolean("stt_wake", on).apply()
+        XoloLog.i(TAG, "second wake check (speech-to-text) ${if (on) "on" else "off"}")
+    }
+
     /** Highest mic boost, 1 (off) .. 8: higher hears you from further away (and more room noise). */
     @Volatile var micBoost: Int = prefs.getInt("mic_boost", 4)
         private set
@@ -284,6 +294,8 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         val segment = ArrayDeque<FloatArray>()  // what the wake-word detector has heard (max 3 s)
         var kwsActive = false
         var kwsQuiet = 0
+        val said = ArrayList<FloatArray>() // the whole stretch of speech while waiting (max 10 s)
+        var saidSpeech = 0
         val utterance = ArrayList<FloatArray>()
         var capturing = false
         var byWakeWord = false
@@ -301,6 +313,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         fun resetWake() {
             if (kwsActive) { kws.reset(stream); kwsActive = false }
             segment.clear()
+            said.clear(); saidSpeech = 0
             kwsQuiet = 0
         }
         fun stopCapture() {
@@ -442,22 +455,43 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 if (speech && !kwsActive) {
                     kwsActive = true
                     kwsQuiet = 0
-                    for (c in preRoll) { stream.acceptWaveform(c, RATE); segment.addLast(c) }
+                    said.clear(); saidSpeech = 0
+                    for (c in preRoll) { stream.acceptWaveform(c, RATE); segment.addLast(c); said += c }
                 } else if (kwsActive) {
                     stream.acceptWaveform(samples, RATE)
                     segment.addLast(samples)
+                    if (said.size < SAID_MAX_MS / CHUNK_MS) said += samples
                 }
                 if (kwsActive) {
+                    if (speech) saidSpeech++
                     while (segment.size > SEGMENT_MS / CHUNK_MS) segment.removeFirst()
                     while (kws.isReady(stream)) kws.decode(stream)
                     val keyword = kws.getResult(stream).keyword
                     if (keyword.isNotEmpty()) {
-                        XoloLog.i(TAG, "wake word heard")
+                        XoloLog.i(TAG, "wake word heard (wake-word detector, mic boost x%.1f)".format(boost.gain))
                         startCapture(wake = true)
                         continue
                     }
                     if (speech) kwsQuiet = 0 else kwsQuiet++
-                    if (kwsQuiet > KWS_TAIL_MS / CHUNK_MS) resetWake()
+                    if (kwsQuiet > KWS_TAIL_MS / CHUNK_MS) {
+                        // Someone spoke, but the small detector didn't react. Second check: read what was
+                        // said with speech-to-text (bigger, more tolerant model) and look for the name.
+                        val heardAgain = if (sttWake && saidSpeech >= MIN_SPEECH_MS / CHUNK_MS &&
+                            said.size < SAID_MAX_MS / CHUNK_MS
+                        ) checkSaid(said, saidSpeech, boost.gain) else null
+                        resetWake()
+                        when {
+                            heardAgain == null -> {}
+                            heardAgain.isBlank() -> startCapture(wake = true) // just the name: listen
+                            else -> { // name + question in one go: answer it straight away
+                                scope.launch { onListening() } // bloop + eyes, then straight to thinking
+                                _heard.value = heardAgain
+                                _mode.value = EarsMode.WAITING
+                                val now = SystemClock.elapsedRealtime()
+                                scope.launch { onUtterance(Utterance(heardAgain, now, lastSttMs, true)) }
+                            }
+                        }
+                    }
                 }
             }
         } finally {
@@ -467,6 +501,27 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             preRoll.clear(); segment.clear(); utterance.clear()
             XoloLog.i(TAG, "microphone off")
         }
+    }
+
+    @Volatile private var lastSttMs = 0L
+
+    /**
+     * Second wake check: speech-to-text on what was just said.
+     * Returns null if the wake phrase isn't there, "" if it was only the name, else the question.
+     */
+    private fun checkSaid(said: List<FloatArray>, speechChunks: Int, gain: Float): String? {
+        val t0 = SystemClock.elapsedRealtime()
+        val text = transcribe(said)
+        lastSttMs = SystemClock.elapsedRealtime() - t0
+        val numbers = "${describe(said, speechChunks)}, mic boost x%.1f, speech-to-text $lastSttMs ms".format(gain)
+        if (looksLikeNonsense(text) || !wakePhrase.startsText(text)) {
+            XoloLog.i(TAG, "speech without wake phrase ($numbers)")
+            XoloLog.v(TAG) { "speech without wake phrase: $text" }
+            return null
+        }
+        XoloLog.i(TAG, "wake phrase heard by speech-to-text ($numbers)")
+        XoloLog.v(TAG) { "heard: $text" }
+        return stripWakeWord(text)
     }
 
     /** Length and loudness of a recording, for the log (numbers only, never the audio). */
@@ -517,6 +572,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         private const val MIN_SPEECH_MS = 320
         private const val LEAD_MS = 600 // audio kept before the first speech (voice detection reacts a bit late)
         private const val TAIL_MS = 300
+        private const val SAID_MAX_MS = 10_000 // longer speech (TV, a long talk) isn't checked for the name
         private const val NO_SPEECH_AFTER_WAKE_MS = 6_000
         private const val FOLLOW_UP_MS = 8_000
         private const val MAX_UTTERANCE_MS = 15_000

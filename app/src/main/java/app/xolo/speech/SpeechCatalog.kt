@@ -125,26 +125,44 @@ object SpeechCatalog {
      * zh-en KWS model knows, checked against its tokens.txt; spellings from its en.phone).
      * Several lines = several accepted pronunciations.
      */
+    /** How speech-to-text tends to write "Xolo" (seen in logs: "Zolo"). */
+    private val XOLO_NAMES = listOf("xolo", "zolo", "zollo", "solo", "jolo", "zola", "xola", "zoro", "zoe low", "joe low")
+
     val WAKE_PHRASES = listOf(
         WakePhrase(
             "xolo", "Xolo",
             "Z OW1 L OW2 @XOLO\nZ OW1 L OW0 @XOLO\nZ OW1 L AH0 @XOLO\nS OW1 L OW2 @XOLO\nSH OW1 L OW2 @XOLO\n",
+            XOLO_NAMES,
         ),
         WakePhrase(
             "hey_xolo", "Hey Xolo",
             "HH EY1 Z OW1 L OW2 @HEY_XOLO\nHH EY1 Z OW1 L OW0 @HEY_XOLO\nHH EY1 S OW1 L OW2 @HEY_XOLO\n",
+            XOLO_NAMES,
         ),
-        WakePhrase("hey_buddy", "Hey buddy", "HH EY1 B AH1 D IY0 @HEY_BUDDY\n"),
+        WakePhrase("hey_buddy", "Hey buddy", "HH EY1 B AH1 D IY0 @HEY_BUDDY\n", listOf("buddy")),
         WakePhrase(
             "hello_robot", "Hello robot",
             "HH AH0 L OW1 R OW1 B AA2 T @HELLO_ROBOT\nHH EH0 L OW1 R OW1 B AA2 T @HELLO_ROBOT\n",
+            listOf("robot"),
         ),
-        WakePhrase("hey_sparky", "Hey Sparky", "HH EY1 S P AA1 R K IY0 @HEY_SPARKY\n"),
-        WakePhrase("hi_nova", "Hi Nova", "HH AY1 N OW1 V AH0 @HI_NOVA\n"),
+        WakePhrase("hey_sparky", "Hey Sparky", "HH EY1 S P AA1 R K IY0 @HEY_SPARKY\n", listOf("sparky")),
+        WakePhrase("hi_nova", "Hi Nova", "HH AY1 N OW1 V AH0 @HI_NOVA\n", listOf("nova")),
     )
 
     fun wakePhrase(id: String?) = WAKE_PHRASES.firstOrNull { it.id == id } ?: WAKE_PHRASES[0]
 }
 
-/** A wake phrase: what the owner sees ([label]) and how it sounds ([keywords], KWS file lines). */
-data class WakePhrase(val id: String, val label: String, val keywords: String)
+/**
+ * A wake phrase: what the owner sees ([label]), how it sounds ([keywords], KWS file lines),
+ * and the name words to look for in speech-to-text text ([names], for the second wake check).
+ */
+data class WakePhrase(val id: String, val label: String, val keywords: String, val names: List<String>) {
+    /** "Hi Nova, what time is it?" / "nova." → true; the name must be at the start (after an optional hi/hey). */
+    private val startRe = Regex(
+        """^\s*(?:(?:hey|hi|hello|ok|okay)\b[\s,.!?]*)?(?:""" +
+            names.joinToString("|") { it.replace(" ", """\s*""") } + """)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun startsText(text: String) = startRe.containsMatchIn(text)
+}

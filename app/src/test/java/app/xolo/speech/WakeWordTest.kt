@@ -23,6 +23,19 @@ class WakeWordTest {
     }
 
     @Test
+    fun secondWakeCheckLooksForTheChosenNameAtTheStart() {
+        val nova = SpeechCatalog.wakePhrase("hi_nova")
+        assertEquals(true, nova.startsText("Hi Nova, what time is it?"))
+        assertEquals(true, nova.startsText("nova."))
+        assertEquals(false, nova.startsText("I watched a show about a nova"))
+        assertEquals(false, nova.startsText("Novak is playing")) // whole word only
+        val xolo = SpeechCatalog.wakePhrase("xolo")
+        assertEquals(true, xolo.startsText("Zolo what time it is"))
+        assertEquals(true, xolo.startsText("Hey, Zoe low."))
+        assertEquals(false, xolo.startsText("Hi Nova"))
+    }
+
+    @Test
     fun stuckSpeechToTextIsNonsense() {
         assertEquals(true, Ears.looksLikeNonsense("Relax relax relax relax relax relax r"))
         assertEquals(false, Ears.looksLikeNonsense("Sleep sleep"))
