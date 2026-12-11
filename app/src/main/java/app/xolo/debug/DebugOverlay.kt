@@ -43,6 +43,7 @@ import app.xolo.BuildConfig
 import app.xolo.MainActivity
 import app.xolo.XoloApp
 import app.xolo.brain.PetProfile
+import app.xolo.senses.EyesMode
 import app.xolo.speech.EarsMode
 import app.xolo.speech.SpeechCatalog
 import app.xolo.speech.VoiceEngine
@@ -288,7 +289,7 @@ fun DebugOverlay(
         }
 
         Section("Senses")
-        Mono("Eyes: ${eyesMode.label}" + if (eyesMode == app.xolo.senses.EyesMode.WATCHING) ", %.1f frames/s".format(eyesFps) else "")
+        Mono("Eyes: ${eyesMode.label}" + if (eyesMode == EyesMode.WATCHING) ", %.1f frames/s".format(eyesFps) else "")
         Mono(sensesStatus.ifEmpty { "(starting…)" })
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = cameraOn, onCheckedChange = { on ->
