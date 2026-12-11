@@ -447,6 +447,20 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                                 startCapture(wake = true)
                                 continue
                             }
+                            if (clean.isBlank() && chunksSinceStart < waitLimitChunks) {
+                                // A faint sound (often the echo of the bloop) right at the start: not a question.
+                                // Keep listening until the window ends instead of giving up on the real question.
+                                XoloLog.i(TAG, "nothing understood, still listening")
+                                capturing = true
+                                byWakeWord = wake
+                                heardSpeech = false
+                                speechChunks = 0
+                                firstSpeechIdx = -1
+                                lastSpeechIdx = -1
+                                silentChunks = 0
+                                _mode.value = EarsMode.LISTENING
+                                continue
+                            }
                             _heard.value = clean.ifEmpty { "(nothing understood)" }
                             XoloLog.i(TAG, "heard ${clean.length} chars in $sttMs ms (speech-to-text)")
                             XoloLog.v(TAG) { "heard: $text" }

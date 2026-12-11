@@ -1,10 +1,17 @@
 # Changelog
 
 ## 0.1 (Phase 3): the voice
-- Say "Xolo" (ZO-lo): the eyes widen and Xolo listens. After a short pause in your
+- Say the wake phrase (default "Xolo"; choose "Hi Nova", "Hey Buddy" and others in the
+  debug panel): a short "bloop" plays, the eyes glow and pulse, and Xolo listens. After a short pause in your
   speech it turns what you said into text on the phone, thinks, and answers out loud.
   The first sentence is spoken while the rest is still being written.
 - After an answer, Xolo keeps listening for 8 seconds, so you can reply without "Xolo".
+- Hearing from across the room: automatic mic boost (1–8), and a second wake check that
+  reads what was said with speech-to-text ("Hi Nova, what time is it?" in one go is
+  answered straight away), plus a second, less strict listen for a short bare "Hi Nova".
+  Both run only while someone talks; switch off in the debug panel to save battery.
+- A falling tone when Xolo stops listening without hearing a question. Faint sounds at
+  the start of listening, a bare wake word, and stuck speech-to-text output are ignored.
 - Half-duplex: the microphone is ignored while Xolo thinks or talks. Tap the face to
   stop it talking, or to stop it listening.
 - Two voices included (Kitten and Piper). Debug panel → Voice tester: choose engine,
@@ -14,7 +21,8 @@
   → first sound.
 - Import several files at once; voice and hearing files are unpacked on the phone and
   checked (SHA-256 of the downloaded file).
-- The personality now says what Xolo can and can't do (no games/timers yet).
+- The personality now says what Xolo can and can't do (no games/timers yet), knows the
+  owner's name, and knows its replies are spoken.
 - New permission: microphone (asked on first start after the speech files are in).
   Audio is processed in memory only and never saved or logged.
 
