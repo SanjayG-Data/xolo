@@ -104,11 +104,13 @@ class ChatController(
                 }
                 XoloLog.v(TAG) { "user: $clean" }
                 // "Remember that ..." is saved by the app itself (the model never changes).
-                val saved = FactText.extract(clean)?.takeIf { memory.addFact(it) }
+                val fact = FactText.extract(clean)
+                val saved = fact?.takeIf { memory.addFact(it) }
                 if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
+                else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
                 val context = runCatching { memoryContext() }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
-                }.copy(justSaved = saved)
+                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
                 llm.generate(prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context)).collect { piece ->
                     if (raw.isEmpty() && piece.isNotEmpty()) {
                         _latency.update { it.copy(firstTokenMs = SystemClock.elapsedRealtime() - start) }

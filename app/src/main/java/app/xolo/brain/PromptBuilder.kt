@@ -24,6 +24,10 @@ data class MemoryContext(
     val recentChats: List<String> = emptyList(),
     /** A fact saved just now from this very message. */
     val justSaved: String? = null,
+    /** You asked to remember something, but the privacy switch is on, so nothing was saved. */
+    val couldNotSave: Boolean = false,
+    /** Is the camera watching right now (on, allowed, not paused)? */
+    val cameraOn: Boolean = true,
 )
 
 /**
@@ -66,7 +70,7 @@ class PromptBuilder(context: Context) {
             null -> "unknown"
             0 -> "$owner is in front of you now"
             else -> "$m"
-        }
+        }.let { if (memory.cameraOn) it else "unknown (your camera is off right now, so you can't see $owner)" }
         return buildString {
             append("(Your clock: $date, ${timeOfDay(now.hour)}. ")
             append("Minutes since you last saw $owner: $seen. ")
@@ -83,6 +87,9 @@ class PromptBuilder(context: Context) {
                 append(".")
             }
             memory.justSaved?.let { append(" You just saved this to your memory: '$it'. Say you will remember it.") }
+            if (memory.couldNotSave) {
+                append(" $owner asked you to remember something, but your privacy switch is on, so you could NOT save it. Say so.")
+            }
             append(")\n")
             append("$owner says${if (spoken) " (by voice)" else ""}: $text")
         }

@@ -22,6 +22,15 @@ class MemoryRulesTest {
         assertEquals(PresenceTracker.Change.Arrived(70 * min, 30), p.seen(70 * min))
     }
 
+    @Test fun pauseIsNotLeaving() {
+        val p = PresenceTracker(leaveAfterMs = 5 * min)
+        p.seen(0)
+        // camera off from 1 to 20 min (privacy): no ticks; then it watches again
+        p.resume(20 * min)
+        assertNull(p.tick(21 * min))
+        assertEquals(PresenceTracker.Change.Left(20 * min, 20), p.tick(25 * min))
+    }
+
     @Test fun neverSeen() {
         val p = PresenceTracker()
         assertNull(p.tick(100 * min))

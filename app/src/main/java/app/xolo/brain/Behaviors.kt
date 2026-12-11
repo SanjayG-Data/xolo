@@ -47,6 +47,7 @@ class Behaviors(
 ) {
     /** Arrive / leave for the memory's event log (wall-clock times). */
     private val presence = PresenceTracker()
+    private var wasWatching = false
     private val prefs = context.getSharedPreferences("xolo_senses", Context.MODE_PRIVATE)
 
     /** Short spoken words with reactions (Debug panel → Senses). */
@@ -270,7 +271,11 @@ class Behaviors(
             faceVisible = false
             XoloLog.i(TAG, "face gone")
         }
-        (presence.tick(System.currentTimeMillis()) as? PresenceTracker.Change.Left)?.let { l ->
+        // "Left" only counts while the camera is really watching (not while it's off for privacy or sleep).
+        val watching = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING
+        if (watching && !wasWatching) presence.resume(System.currentTimeMillis())
+        wasWatching = watching
+        if (watching) (presence.tick(System.currentTimeMillis()) as? PresenceTracker.Change.Left)?.let { l ->
             XoloLog.i(TAG, "you left (stayed ${l.minutes} min)")
             scope.launch { memory.logEvent(EventKind.LEFT, "stayed ${l.minutes} min", minutes = l.minutes, at = l.at) }
         }

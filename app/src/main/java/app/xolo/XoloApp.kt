@@ -83,6 +83,7 @@ class XoloApp : Application() {
         chat.memoryContext = {
             MemoryContext(
                 minutesSinceSeen = behaviors.minutesSinceSeen(),
+                cameraOn = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING,
                 facts = memory.facts().take(MAX_FACTS_IN_PROMPT).map { it.text },
                 recentChats = memory.events(limit = 3, kind = EventKind.CHAT).map { "${WhenLabel.of(it.at)}: ${it.detail}" },
             )

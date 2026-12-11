@@ -29,6 +29,11 @@ class PresenceTracker(private val leaveAfterMs: Long = 5 * 60_000L) {
         return Change.Arrived(now, last?.let { ((now - it) / 60_000).toInt() })
     }
 
+    /** The camera is watching again after a pause (privacy, night, covered): don't count the pause as "left". */
+    fun resume(now: Long) {
+        if (present) lastSeenAt = maxOf(lastSeenAt ?: now, now)
+    }
+
     fun tick(now: Long): Change? {
         val last = lastSeenAt ?: return null
         if (!present || now - last < leaveAfterMs) return null
