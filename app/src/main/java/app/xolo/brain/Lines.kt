@@ -26,13 +26,14 @@ object Lines {
         return pick("greeting", timed + any)
     }
 
-    fun tap() = pick("tap", listOf("Oh!", "Hey!", "Boop!", "Hm?", "Eek!", "Hehe, hi!"))
+    // Not too short: the voice mumbles single tiny words like "Boop!".
+    fun tap() = pick("tap", listOf("Oh, hello there!", "Hey, you poked me!", "Yes? I'm here!", "Hehe, hi there!", "Oh! You surprised me!"))
     fun annoyed() = pick("annoyed", listOf("Hey, stop poking me!", "Ow, that's enough!", "Hey! Not so fast!", "Stop it, please!"))
-    fun pet() = pick("pet", listOf("Hehe!", "Mmm, nice.", "Ooh.", "Hihi."))
+    fun pet() = pick("pet", listOf("Hehe, that's nice!", "Mmm, I like that.", "Ooh, that feels good!"))
     fun love() = pick("love", listOf("Aww, I love that!", "Hehe, that tickles!", "More, please!", "You're the best!"))
     fun shaken() = pick("shaken", listOf("Whoa, I'm so dizzy!", "Aaah, the room is spinning!", "Stop shaking me!"))
-    fun pickedUp() = pick("pickedUp", listOf("Whoa!", "Where are we going?", "Wheee!", "Up we go!"))
-    fun wokenByTouch() = pick("woken", listOf("Mm? I'm awake.", "Oh, hi!", "Hmm... hello!"))
+    fun pickedUp() = pick("pickedUp", listOf("Whoa, up we go!", "Hey, where are we going?", "Wheee, I'm flying!"))
+    fun wokenByTouch() = pick("woken", listOf("Mm? I'm awake now.", "Oh, hi there!", "Hmm... hello, sleepy me!"))
 
     @Synchronized
     private fun pick(kind: String, options: List<String>): String {
