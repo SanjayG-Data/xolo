@@ -65,10 +65,21 @@ class ChatController(
     private var job: Job? = null
     private var turns = 0
     private var lastTurnAt = 0L
+    /** A turn of this conversation happened while the privacy switch was on: never summarise it. */
+    private var hadPrivateTurn = false
     @Volatile private var needsNewConversation = true
 
     /** Forget the short-term conversation (e.g. after the personality was edited). */
     fun resetConversation() {
+        needsNewConversation = true
+    }
+
+    /** "Forget everything" / restore: drop the conversation and any summary that was about to be saved. */
+    fun forget() {
+        summaryJob?.cancel()
+        summaryJob = null
+        turns = 0
+        hadPrivateTurn = false
         needsNewConversation = true
     }
 
@@ -78,7 +89,12 @@ class ChatController(
         if (llm.status.value !is LlmStatus.Ready) {
             // Skills still work without the brain (said in plain words).
             job = scope.launch {
-                val outcome = runCatching { skills(clean) }.getOrNull()
+                val found = FactText.find(clean)
+                val outcome = if (found != null) {
+                    // Facts are saved by the app, so they work without the brain too.
+                    val saved = runCatching { memory.addFact(found.text) }.getOrDefault(false)
+                    SkillOutcome("", if (saved) "Okay, I'll remember that." else "My privacy switch is on, so I can't save that.")
+                } else runCatching { skills(clean) }.getOrNull()
                 if (outcome == null) {
                     _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
                     brain.react(Emotion.SAD, 3_000)
@@ -116,17 +132,22 @@ class ChatController(
                     llm.newConversation(prompts.systemPrompt(), MAX_REPLY_TOKENS)
                     needsNewConversation = false
                     turns = 0
+                    hadPrivateTurn = false
                 }
+                if (memory.privacy.value) hadPrivateTurn = true
                 XoloLog.v(TAG) { "user: $clean" }
                 // "Remember that ..." is saved by the app itself (the model never changes).
-                val fact = FactText.extract(clean)
+                val found = FactText.find(clean)
+                val fact = found?.text
                 val saved = fact?.takeIf { memory.addFact(it) }
                 if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
                 val context = runCatching { memoryContext() }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
                 }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
-                val outcome = if (fact != null) null else runCatching { skills(clean) }.getOrElse {
+                // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
+                val skillText = if (found == null) clean else "${clean.substring(0, found.start).trim()} ${found.rest}".trim()
+                val outcome = if (skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
                     XoloLog.e(TAG, "skill failed", it); null
                 }
                 if (outcome != null) XoloLog.v(TAG) { "skill note: ${outcome.note}" }
@@ -189,7 +210,7 @@ class ChatController(
         val wait = if (turns >= MAX_TURNS) 0L else SUMMARY_AFTER_MS
         summaryJob = scope.launch {
             delay(wait)
-            if (turns == 0 || memory.privacy.value) return@launch
+            if (turns == 0 || hadPrivateTurn || memory.privacy.value) return@launch
             val owner = PetProfile.OWNER_NAME
             val text = StringBuilder()
             try {

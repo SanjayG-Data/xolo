@@ -136,7 +136,7 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
                     confirmForget = false
                     scope.launch {
                         memory.forgetEverything()
-                        app.chat.resetConversation()
+                        app.chat.forget()
                         message = "Xolo forgot everything."
                     }
                 }) { Text("Forget", color = Color(0xFFFF8A80)) }
@@ -156,14 +156,25 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
                     scope.launch {
                         message = try {
                             val json = withContext(Dispatchers.IO) {
-                                context.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                                context.contentResolver.openInputStream(uri)!!.use { input ->
+                                    val out = java.io.ByteArrayOutputStream()
+                                    val buf = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        out.write(buf, 0, n)
+                                        require(out.size() <= MAX_BACKUP_BYTES) { "too big" }
+                                    }
+                                    out.toString(Charsets.UTF_8.name())
+                                }
                             }
                             val n = memory.importJson(json)
-                            app.chat.resetConversation()
+                            app.chat.forget()
                             "Restored $n items."
-                        } catch (e: Exception) {
-                            XoloLog.e("Memory", "restore failed", e)
-                            "Restore failed: ${e.message}"
+                        } catch (e: Throwable) {
+                            // Only the kind of error: the message could contain the whole backup file.
+                            XoloLog.w("Memory", "restore failed: ${e.javaClass.simpleName}")
+                            "Restore failed: this file is not a Xolo memory backup (or it is damaged). Nothing was changed."
                         }
                     }
                 }) { Text("Restore") }
@@ -183,3 +194,6 @@ private fun Item(text: String, sub: String, onDelete: () -> Unit) {
         TextButton(onClick = onDelete) { Text("Delete") }
     }
 }
+
+/** A real backup is a few hundred kB at most; bigger files are refused (they could run the phone out of memory). */
+private const val MAX_BACKUP_BYTES = 10 * 1024 * 1024

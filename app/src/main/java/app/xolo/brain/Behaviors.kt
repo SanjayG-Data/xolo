@@ -284,9 +284,9 @@ class Behaviors(
         }
         // "Left" only counts while the camera is really watching (not while it's off for privacy or sleep).
         val watching = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING
-        if (watching && !wasWatching) presence.resume(System.currentTimeMillis())
+        val resumed = if (watching && !wasWatching) presence.resume(System.currentTimeMillis()) else null
         wasWatching = watching
-        if (watching) (presence.tick(System.currentTimeMillis()) as? PresenceTracker.Change.Left)?.let { l ->
+        if (watching) ((resumed ?: presence.tick(System.currentTimeMillis())) as? PresenceTracker.Change.Left)?.let { l ->
             XoloLog.i(TAG, "you left (stayed ${l.minutes} min)")
             scope.launch { memory.logEvent(EventKind.LEFT, "stayed ${l.minutes} min", minutes = l.minutes, at = l.at) }
         }

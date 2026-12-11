@@ -120,6 +120,7 @@ class Memory(context: Context) {
         db.beginTransaction()
         try {
             TABLES.forEach { db.delete(it, null, null) }
+            db.delete("alarms", null, null) // reminder texts are memories too
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -162,6 +163,9 @@ class Memory(context: Context) {
     suspend fun importJson(json: String): Int = io {
         val root = JSONObject(json)
         require(root.optString("format") == "xolo-memory") { "This is not a Xolo memory backup." }
+        require(root.optInt("version", 1) <= 1) { "This backup was made by a newer Xolo." }
+        // A backup without any of the tables would only wipe the memory: refuse it.
+        require(TABLES.any { root.optJSONArray(it) != null }) { "This backup is empty." }
         val db = helper.writableDatabase
         var count = 0
         db.beginTransaction()
@@ -182,7 +186,7 @@ class Memory(context: Context) {
                             else -> values.put(key, v.toString())
                         }
                     }
-                    db.insert(table, null, values)
+                    db.insertOrThrow(table, null, values) // a bad row cancels the whole restore
                     count++
                 }
             }

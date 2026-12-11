@@ -5,7 +5,7 @@ import java.time.LocalTime
 
 /**
  * Understands numbers, durations ("5 minutes", "half an hour") and clock times
- * ("7:30 am", "at 7", "half past 6", "tomorrow at 7") in what you said.
+ * ("7:30 am", "at 7", "half past 6", "twenty past six", "tomorrow at 7") in what you said.
  * Pure code (no AI, no Android), so it is exact and unit-tested.
  */
 object TimeParse {
@@ -20,7 +20,12 @@ object TimeParse {
         "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90,
     )
 
-    /** Lower-case, "twenty five" → "25", "a.m." → "am". Words that aren't numbers stay as they are. */
+    /** Every number word, for other rules ("in fifteen minutes"). */
+    val NUMBER_WORDS: String = (units.keys - "oh" + tens.keys + "hundred").joinToString("|")
+
+    private const val UNIT = """(?:hours?|hrs?|minutes?|mins?|seconds?|secs?)"""
+
+    /** Lower-case, "twenty five" → "25", "a hundred and twenty" → "120", "a.m." → "am". */
     fun normalize(text: String): String {
         val words = text.lowercase()
             .replace("a.m.", "am").replace("p.m.", "pm")
@@ -47,7 +52,12 @@ object TimeParse {
             }
             i++
         }
-        return out.joinToString(" ")
+        // "1 hundred and 20" / "a hundred" → 120 / 100
+        return out.joinToString(" ").replace(Regex("""\b(?:(\d)\s+|an?\s+)?hundred(?:\s+(?:and\s+)?(\d{1,2})\b(?!\s*:))?""")) { m ->
+            val h = m.groupValues[1].toIntOrNull() ?: 1
+            val rest = m.groupValues[2].toIntOrNull() ?: 0
+            "${h * 100 + rest}"
+        }
     }
 
     private fun splitPunct(w: String): Pair<String, String> {
@@ -60,14 +70,17 @@ object TimeParse {
         val s = normalize(text)
         var total = 0.0
         var found = false
-        Regex("""\b(\d+(?:\.\d+)?)\s*(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b""").findAll(s).forEach { m ->
+        Regex("""\b(\d+(?:\.\d+)?)\s*($UNIT)\b""").findAll(s).forEach { m ->
             total += m.groupValues[1].toDouble() * unitSeconds(m.groupValues[2]); found = true
         }
         // "1 and a half hours", "an hour and a half"
         Regex("""\b(\d+)\s+and a half\s+(hours?|minutes?)\b""").findAll(s).forEach { m ->
             total += (m.groupValues[1].toInt() + 0.5) * unitSeconds(m.groupValues[2]); found = true
         }
-        if (Regex("""\bhalf an? hour\b""").containsMatchIn(s)) { total += 1800; found = true }
+        // "half an hour", "half a minute"
+        Regex("""\bhalf an? (hour|minute)\b""").findAll(s).forEach { m ->
+            total += unitSeconds(m.groupValues[1]) / 2.0; found = true
+        }
         if (Regex("""\bquarter (?:of an? )?hour\b""").containsMatchIn(s)) { total += 900; found = true }
         Regex("""\ban? (hour|minute|second)\b(?: and a half\b)?""").findAll(s).forEach { m ->
             if (s.substring(maxOf(0, m.range.first - 9), m.range.first).contains("half")) return@forEach
@@ -76,6 +89,12 @@ object TimeParse {
             total += if (m.value.endsWith("and a half")) one * 1.5 else one.toDouble()
             found = true
         }
+        // "a minute thirty" (= 1:30), "an hour twenty" (= 1:20): a bare number after the unit is the next smaller unit.
+        Regex("""\b(?:an?|\d+)\s+(hours?|hrs?|minutes?|mins?)\s+(?:and\s+)?(\d{1,2})\b(?!\s*(?:$UNIT|and a half|:|\d))""")
+            .findAll(s).forEach { m ->
+                val n = m.groupValues[2].toInt()
+                if (n < 60) total += n * (if (m.groupValues[1].startsWith("h")) 60 else 1)
+            }
         return if (found && total >= 1) total.toLong() else null
     }
 
@@ -89,25 +108,45 @@ object TimeParse {
      * A clock time in what was said, as the next moment it happens after [now], or null.
      * Without am/pm, "at 7" means the next 7 o'clock (7:00 or 19:00, whichever comes first),
      * unless "morning" / "evening" / "tonight" / "afternoon" says which.
+     * [wakeUp]: a wake-up alarm, so "6" means 6 in the morning.
      */
-    fun clockTime(text: String, now: LocalDateTime): LocalDateTime? {
+    fun clockTime(text: String, now: LocalDateTime, wakeUp: Boolean = false): LocalDateTime? {
         val s = normalize(text)
+        // "good night" / "good morning" are greetings, not times of day.
+        val dayPart = s.replace(Regex("""\bgood ?(?:morning|night|evening|afternoon)\b"""), " ")
         var hour: Int
         var minute = 0
         var ampm: String? = null
+        val ap = """(?:\s*(am|pm)\b)?"""
         val m1 = Regex("""\b(\d{1,2})(?::|\.|\s)(\d{2})\s*(am|pm)?\b""").find(s)
         val m2 = Regex("""\b(\d{1,2})\s*(am|pm|o'?clock)\b""").find(s)
         val m3 = Regex("""\b(\d{3,4})\s*(am|pm)\b""").find(s)
-        val half = Regex("""\bhalf past (\d{1,2})\b""").find(s)
-        val qPast = Regex("""\bquarter past (\d{1,2})\b""").find(s)
-        val qTo = Regex("""\bquarter to (\d{1,2})\b""").find(s)
-        val at = Regex("""\b(?:at|for) (\d{1,2})\b(?!\s*(?:minutes?|mins?|hours?|seconds?))""").find(s)
+        val past = Regex("""\b(half|quarter|\d{1,2})(?: minutes?)? past (\d{1,2})\b$ap""").find(s)
+        val to = Regex("""\b(quarter|\d{1,2})(?: minutes?)? to (\d{1,2})\b(?!\s*$UNIT)$ap""").find(s)
+        val halfN = Regex("""\bhalf (\d{1,2})\b(?!\s*$UNIT)$ap""").find(s) // "half seven" = 7:30
+        val at = Regex("""\b(?:at|for|by) (\d{1,2})\b(?!\s*(?:$UNIT|:|\.\d))""").find(s)
         when {
             Regex("""\b(noon|midday)\b""").containsMatchIn(s) -> { hour = 12; ampm = "pm" }
             Regex("""\bmidnight\b""").containsMatchIn(s) -> { hour = 0; ampm = "am" }
-            half != null -> { hour = half.groupValues[1].toInt(); minute = 30 }
-            qPast != null -> { hour = qPast.groupValues[1].toInt(); minute = 15 }
-            qTo != null -> { hour = qTo.groupValues[1].toInt() - 1; minute = 45; if (hour < 0) hour = 11 }
+            past != null -> {
+                val mm = past.groupValues[1]
+                minute = when (mm) { "half" -> 30; "quarter" -> 15; else -> mm.toInt() }
+                hour = past.groupValues[2].toInt()
+                ampm = past.groupValues[3].ifEmpty { null }
+                if (minute > 59) return null
+            }
+            to != null -> {
+                val mm = to.groupValues[1]
+                val before = if (mm == "quarter") 15 else mm.toInt()
+                if (before !in 1..59) return null
+                val h = to.groupValues[2].toInt()
+                if (h !in 1..12) return null
+                hour = if (h == 1) 12 else h - 1 // "quarter to 1" = 12:45 (noon or midnight, see below)
+                minute = 60 - before
+                ampm = to.groupValues[3].ifEmpty { null }
+                if (ampm != null && h == 12) ampm = if (ampm == "am") "pm" else "am" // "10 to 12 am" = 23:50
+            }
+            halfN != null -> { hour = halfN.groupValues[1].toInt(); minute = 30; ampm = halfN.groupValues[2].ifEmpty { null } }
             m3 != null -> {
                 val v = m3.groupValues[1].toInt(); hour = v / 100; minute = v % 100; ampm = m3.groupValues[2]
             }
@@ -120,25 +159,29 @@ object TimeParse {
             else -> return null
         }
         if (hour > 23 || minute > 59) return null
-        if (ampm == null) {
+        if (ampm == null && hour in 1..12) {
             when {
-                Regex("""\b(morning)\b""").containsMatchIn(s) -> ampm = "am"
-                Regex("""\b(evening|tonight|afternoon|night)\b""").containsMatchIn(s) && hour in 1..11 -> ampm = "pm"
+                Regex("""\bmorning\b""").containsMatchIn(dayPart) -> ampm = "am"
+                Regex("""\b(evening|tonight|afternoon|night)\b""").containsMatchIn(dayPart) && hour in 1..11 -> ampm = "pm"
+                wakeUp && hour in 1..11 -> ampm = "am"
             }
         }
         if (ampm != null && hour in 1..12) {
             hour = hour % 12 + if (ampm == "pm") 12 else 0
         }
-        val tomorrow = s.contains("tomorrow")
-        val base = if (tomorrow) now.toLocalDate().plusDays(1) else now.toLocalDate()
-        val time = LocalTime.of(hour, minute)
-        if (tomorrow) {
-            return base.atTime(time)
+        val today = now.toLocalDate()
+        if (s.contains("tomorrow")) {
+            // Just after midnight, "tomorrow" usually still means the coming morning.
+            val day = if (now.hour < 4) today else today.plusDays(1)
+            if (ampm == null && hour in 1..6) hour += 12 // "tomorrow at 2" = 14:00; "tomorrow at 7" = 7:00
+            val t = day.atTime(LocalTime.of(hour, minute))
+            return if (t.isAfter(now)) t else t.plusDays(1)
         }
         val candidates = buildList {
-            add(base.atTime(time))
-            if (ampm == null && hour in 1..11) add(base.atTime(LocalTime.of(hour + 12, minute)))
-        }.flatMap { listOf(it, it.plusDays(1)) }
+            add(LocalTime.of(hour, minute))
+            if (ampm == null && hour in 1..11) add(LocalTime.of(hour + 12, minute))
+            if (ampm == null && hour == 12) add(LocalTime.of(0, minute)) // "12 30" late at night = 00:30
+        }.flatMap { listOf(today.atTime(it), today.plusDays(1).atTime(it)) }
         return candidates.filter { it.isAfter(now) }.minOrNull()
     }
 

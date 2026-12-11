@@ -25,10 +25,20 @@ class MemoryRulesTest {
     @Test fun pauseIsNotLeaving() {
         val p = PresenceTracker(leaveAfterMs = 5 * min)
         p.seen(0)
-        // camera off from 1 to 20 min (privacy): no ticks; then it watches again
-        p.resume(20 * min)
-        assertNull(p.tick(21 * min))
-        assertEquals(PresenceTracker.Change.Left(20 * min, 20), p.tick(25 * min))
+        // camera off for 3 min: a short pause, still here
+        assertNull(p.resume(3 * min))
+        assertNull(p.tick(4 * min))
+        assertEquals(PresenceTracker.Change.Left(3 * min, 3), p.tick(8 * min))
+    }
+
+    @Test fun longPauseEndsAtLastSighting() {
+        val p = PresenceTracker(leaveAfterMs = 5 * min)
+        p.seen(0)
+        p.seen(30 * min)
+        // night / privacy from 31 min to 8 hours: you left when last seen, the night isn't part of the stay
+        assertEquals(PresenceTracker.Change.Left(30 * min, 30), p.resume(480 * min))
+        assertNull(p.tick(481 * min))
+        assertEquals(PresenceTracker.Change.Arrived(490 * min, 460), p.seen(490 * min))
     }
 
     @Test fun neverSeen() {
@@ -41,7 +51,11 @@ class MemoryRulesTest {
         assertEquals("Sanjay's sister is called Priya", FactText.extract("Remember that my sister is called Priya", "Sanjay"))
         assertEquals("Sanjay has an exam on Friday", FactText.extract("Xolo, please remember I have an exam on Friday.", "Sanjay"))
         assertEquals("Sanjay is allergic to peanuts", FactText.extract("Can you remember that I'm allergic to peanuts?", "Sanjay"))
-        assertEquals("Remind Sanjay to call mom at 6", FactText.extract("Remember to call mom at 6", "Sanjay"))
+        assertEquals("Sanjay was born in Pune", FactText.find("set a timer for 5 minutes and remember that I was born in Pune", "Sanjay")?.text)
+        val both = FactText.find("remember that my sister is called Priya and set a timer for 5 minutes", "Sanjay")
+        assertEquals("Sanjay's sister is called Priya", both?.text)
+        assertEquals("set a timer for 5 minutes", both?.rest)
+        assertEquals(26, FactText.find("set a timer for 5 minutes and remember that I was born in Pune", "Sanjay")?.start)
     }
 
     @Test fun notFacts() {
@@ -50,6 +64,9 @@ class MemoryRulesTest {
         assertNull(FactText.extract("Remember me", "Sanjay"))
         assertNull(FactText.extract("Remember this", "Sanjay"))
         assertNull(FactText.extract("I can't remember", "Sanjay"))
+        assertNull(FactText.extract("Remember to call mom at 6", "Sanjay")) // a reminder (skill), not a fact
+        assertNull(FactText.extract("Can you remember what my sister's name is", "Sanjay"))
+        assertNull(FactText.extract("Remember when we went to Goa", "Sanjay"))
     }
 
     @Test fun thirdPerson() {
