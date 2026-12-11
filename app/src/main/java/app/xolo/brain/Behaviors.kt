@@ -71,6 +71,7 @@ class Behaviors(
     private var coverJob: Job? = null
     private val taps = ArrayDeque<Long>()
     private val strokes = ArrayDeque<Long>()
+    private var lastPetReactAt = Long.MIN_VALUE / 2
 
     init {
         body.onMotion = ::onMotion
@@ -135,17 +136,28 @@ class Behaviors(
         val now = now()
         strokes.addLast(now)
         while (strokes.isNotEmpty() && now - strokes.first() > STROKES_WINDOW_MS) strokes.removeFirst()
+        val cur = brain.state.value
+        val shows = if (cur.state == PetState.REACTING) cur.emotion else null
         when {
+            // Already in love: keep it while the petting goes on (don't flip back to happy).
+            shows == Emotion.LOVE -> if (now - lastPetReactAt > PET_REFRESH_MS) {
+                lastPetReactAt = now
+                brain.react(Emotion.LOVE, 8_000)
+            }
             strokes.size >= LOVE_STROKES -> {
-                strokes.clear()
+                lastPetReactAt = now
                 brain.react(Emotion.LOVE, 8_000)
                 say(Lines.love(), force = true)
             }
-            strokes.size == 1 -> {
+            shows != Emotion.HAPPY -> {
+                lastPetReactAt = now
                 brain.react(Emotion.HAPPY, 5_000)
                 say(Lines.pet())
             }
-            else -> brain.react(Emotion.HAPPY, 5_000)
+            now - lastPetReactAt > PET_REFRESH_MS -> {
+                lastPetReactAt = now
+                brain.react(Emotion.HAPPY, 5_000)
+            }
         }
     }
 
@@ -328,6 +340,7 @@ class Behaviors(
         if (!force && now - lastWordsAt < WORDS_GAP_MS) return
         if (speaker.speaking.value) { if (!force) return; speaker.stop() }
         lastWordsAt = now
+        XoloLog.v(TAG) { "says: $line" }
         scope.launch {
             speaker.say(line)
             speaker.finish()
@@ -354,7 +367,8 @@ class Behaviors(
         const val TAPS_WINDOW_MS = 2_000L
         const val ANNOYED_TAPS = 4
         const val STROKES_WINDOW_MS = 4_000L
-        const val LOVE_STROKES = 3
+        const val LOVE_STROKES = 4
+        const val PET_REFRESH_MS = 2_000L
         const val WORDS_GAP_MS = 2_500L
     }
 }

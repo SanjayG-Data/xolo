@@ -263,14 +263,14 @@ private enum class Screen { FACE, MODELS, PROMPT }
 
 /**
  * The face, plus touch. A tap: wakes Xolo, stops it talking or listening, or surprises it
- * (many fast taps annoy it). Sliding a finger over it is petting (each ~100 dp = one stroke).
+ * (many fast taps annoy it). Sliding a finger over it is petting (each ~150 dp = one stroke).
  */
 @Composable
 private fun FaceArea(snap: PetSnapshot, app: XoloApp, modifier: Modifier) {
     val behaviors = app.behaviors
     Box(
         modifier.pointerInput(Unit) {
-            val strokePx = 100.dp.toPx()
+            val strokePx = 150.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown()
                 var travel = 0f

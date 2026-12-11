@@ -53,7 +53,7 @@ class BodySenses(context: Context) {
                     val near = e.values[0] < (e.sensor.maximumRange.takeIf { it > 0f } ?: 5f)
                     if (near != _covered.value) {
                         _covered.value = near
-                        XoloLog.v(TAG) { "proximity: ${if (near) "covered" else "free"}" }
+                        XoloLog.i(TAG, "proximity: ${if (near) "covered" else "free"}")
                     }
                 }
                 Sensor.TYPE_LIGHT -> {
