@@ -3,6 +3,9 @@ package app.xolo.brain
 import android.content.Context
 import android.os.SystemClock
 import app.xolo.debug.XoloLog
+import app.xolo.memory.EventKind
+import app.xolo.memory.Memory
+import app.xolo.memory.PresenceTracker
 import app.xolo.senses.BodySenses
 import app.xolo.senses.Eyesight
 import app.xolo.senses.MotionEvent
@@ -40,7 +43,10 @@ class Behaviors(
     private val ears: Ears,
     private val eyes: Eyesight,
     private val body: BodySenses,
+    private val memory: Memory,
 ) {
+    /** Arrive / leave for the memory's event log (wall-clock times). */
+    private val presence = PresenceTracker()
     private val prefs = context.getSharedPreferences("xolo_senses", Context.MODE_PRIVATE)
 
     /** Short spoken words with reactions (Debug panel → Senses). */
@@ -78,6 +84,7 @@ class Behaviors(
         scope.launch { eyes.face.collect { onFace(it) } }
         scope.launch { body.covered.collect { onCovered(it) } }
         scope.launch { brain.state.collect { updateEyes() } }
+        scope.launch { memory.privacy.collect { eyes.setPrivacy(it) } }
         scope.launch {
             while (true) {
                 delay(TICK_MS)
@@ -208,8 +215,15 @@ class Behaviors(
 
     // ---- Eyes ----
 
+    /** Minutes since the camera last saw you (0 = here now), or null if the camera can't tell. */
+    fun minutesSinceSeen(): Int? =
+        if (eyes.canSee()) presence.minutesSinceSeen(System.currentTimeMillis()) else null
+
     private fun onFace(face: SeenFace?) {
         if (face == null) return
+        (presence.seen(System.currentTimeMillis()) as? PresenceTracker.Change.Arrived)?.let { a ->
+            scope.launch { memory.logEvent(EventKind.ARRIVED, a.awayMinutes?.let { "after $it min away" } ?: "", at = a.at) }
+        }
         val now = now()
         val away = now - lastFaceAt
         lastFaceAt = now
@@ -255,6 +269,10 @@ class Behaviors(
         if (faceVisible && now - lastFaceAt > FACE_GONE_MS) {
             faceVisible = false
             XoloLog.i(TAG, "face gone")
+        }
+        (presence.tick(System.currentTimeMillis()) as? PresenceTracker.Change.Left)?.let { l ->
+            XoloLog.i(TAG, "you left (stayed ${l.minutes} min)")
+            scope.launch { memory.logEvent(EventKind.LEFT, "stayed ${l.minutes} min", minutes = l.minutes, at = l.at) }
         }
         val night = isNight()
         if (night != wasNight) {

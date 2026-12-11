@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1 (Phase 5a): memory
+- "Remember that …" saves a fact about you ("my sister is Priya" → "Sanjay's sister is
+  Priya"); Xolo sees its memory with every message.
+- Event log: when you come to the desk and leave (and how long you stayed), and a
+  one-line summary of each conversation (written by Xolo 5 minutes after you stop
+  talking). No pictures, sounds or full conversations are stored.
+- Memory screen (debug panel → Memory…): everything Xolo remembers, Delete for each item,
+  Forget everything, Back up… / Restore… to a file (to move Xolo to a new phone).
+- Privacy switch: camera off and nothing new remembered while it is on.
+- Memory survives app updates.
+
 ## 0.1 (Phase 4): the senses
 - Eyes follow your face (front camera, ~5 frames per second, nothing saved).
 - Sees you after 10 minutes away → happy eyes and a spoken greeting (at most every 30 min).

@@ -1,0 +1,214 @@
+package app.xolo.memory
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import app.xolo.debug.XoloLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Kinds of things in the event log. Never images, audio or full conversations. */
+enum class EventKind(val label: String) {
+    ARRIVED("arrived"),
+    LEFT("left"),
+    CHAT("talked"),
+}
+
+data class MemoryEvent(val id: Long, val at: Long, val kind: EventKind, val detail: String, val minutes: Int?)
+
+/** Something Xolo knows about you. [source]: "told" (you said "remember…") or "noticed" (5c). */
+data class Fact(val id: Long, val at: Long, val text: String, val source: String)
+
+/**
+ * What Xolo remembers, in a small database in the app's private storage.
+ * It survives app updates (not uninstalling); Backup/Restore moves it to a new phone.
+ * Privacy switch: while on, nothing new is remembered (and the camera is off).
+ */
+class Memory(context: Context) {
+    private val helper = Helper(context.applicationContext)
+    private val prefs = context.getSharedPreferences("xolo_memory", Context.MODE_PRIVATE)
+
+    private val _privacy = MutableStateFlow(prefs.getBoolean("privacy", false))
+    /** true = pause watching and remembering. */
+    val privacy: StateFlow<Boolean> = _privacy.asStateFlow()
+
+    private val _changes = MutableStateFlow(0)
+    /** Goes up whenever something is added or deleted (the memory screen reloads). */
+    val changes: StateFlow<Int> = _changes.asStateFlow()
+
+    fun setPrivacy(on: Boolean) {
+        _privacy.value = on
+        prefs.edit().putBoolean("privacy", on).apply()
+        XoloLog.i(TAG, if (on) "privacy on: not watching or remembering" else "privacy off")
+    }
+
+    suspend fun logEvent(kind: EventKind, detail: String = "", minutes: Int? = null, at: Long = System.currentTimeMillis()) {
+        if (_privacy.value) return
+        io {
+            insert("events", ContentValues().apply {
+                put("at", at); put("kind", kind.name); put("detail", detail)
+                if (minutes != null) put("minutes", minutes) else putNull("minutes")
+            })
+        }
+    }
+
+    suspend fun addFact(text: String, source: String = "told"): Boolean {
+        if (_privacy.value || text.isBlank()) return false
+        io {
+            insert("facts", ContentValues().apply {
+                put("at", System.currentTimeMillis()); put("text", text.trim()); put("source", source)
+            })
+        }
+        return true
+    }
+
+    suspend fun facts(): List<Fact> = io {
+        helper.readableDatabase.rawQuery("SELECT id, at, text, source FROM facts ORDER BY at DESC", null).use { c ->
+            buildList { while (c.moveToNext()) add(Fact(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3))) }
+        }
+    }
+
+    suspend fun events(limit: Int = 200, kind: EventKind? = null): List<MemoryEvent> = io {
+        val where = if (kind != null) "WHERE kind = ?" else ""
+        val args = if (kind != null) arrayOf(kind.name) else null
+        helper.readableDatabase.rawQuery(
+            "SELECT id, at, kind, detail, minutes FROM events $where ORDER BY at DESC LIMIT $limit", args,
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val k = runCatching { EventKind.valueOf(c.getString(2)) }.getOrNull() ?: continue
+                    add(MemoryEvent(c.getLong(0), c.getLong(1), k, c.getString(3) ?: "", if (c.isNull(4)) null else c.getInt(4)))
+                }
+            }
+        }
+    }
+
+    suspend fun deleteFact(id: Long) = io { delete("facts", id) }
+    suspend fun deleteEvent(id: Long) = io { delete("events", id) }
+
+    suspend fun forgetEverything() = io {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            TABLES.forEach { db.delete(it, null, null) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        XoloLog.i(TAG, "forgot everything")
+        _changes.value++
+    }
+
+    /** Everything as JSON, for a backup file you keep yourself. */
+    suspend fun exportJson(): String = io {
+        val db = helper.readableDatabase
+        val root = JSONObject()
+        root.put("format", "xolo-memory")
+        root.put("version", 1)
+        root.put("exported", System.currentTimeMillis())
+        for (table in TABLES) {
+            val rows = JSONArray()
+            db.rawQuery("SELECT * FROM $table", null).use { c ->
+                while (c.moveToNext()) {
+                    val row = JSONObject()
+                    for (i in 0 until c.columnCount) {
+                        val name = c.getColumnName(i)
+                        if (name == "id") continue
+                        when (c.getType(i)) {
+                            android.database.Cursor.FIELD_TYPE_INTEGER -> row.put(name, c.getLong(i))
+                            android.database.Cursor.FIELD_TYPE_FLOAT -> row.put(name, c.getDouble(i))
+                            android.database.Cursor.FIELD_TYPE_NULL -> row.put(name, JSONObject.NULL)
+                            else -> row.put(name, c.getString(i))
+                        }
+                    }
+                    rows.put(row)
+                }
+            }
+            root.put(table, rows)
+        }
+        root.toString(1)
+    }
+
+    /** Replaces everything with a backup made by [exportJson]. Returns the number of items restored. */
+    suspend fun importJson(json: String): Int = io {
+        val root = JSONObject(json)
+        require(root.optString("format") == "xolo-memory") { "This is not a Xolo memory backup." }
+        val db = helper.writableDatabase
+        var count = 0
+        db.beginTransaction()
+        try {
+            TABLES.forEach { db.delete(it, null, null) }
+            for (table in TABLES) {
+                val rows = root.optJSONArray(table) ?: continue
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val values = ContentValues()
+                    for (key in row.keys()) {
+                        if (key !in COLUMNS.getValue(table)) continue // ignore unknown columns
+                        when (val v = row.get(key)) {
+                            JSONObject.NULL -> values.putNull(key)
+                            is Int -> values.put(key, v.toLong())
+                            is Long -> values.put(key, v)
+                            is Double -> values.put(key, v)
+                            else -> values.put(key, v.toString())
+                        }
+                    }
+                    db.insert(table, null, values)
+                    count++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        XoloLog.i(TAG, "restored $count items from a backup")
+        _changes.value++
+        count
+    }
+
+    private fun insert(table: String, values: ContentValues) {
+        helper.writableDatabase.insert(table, null, values)
+        _changes.value++
+    }
+
+    private fun delete(table: String, id: Long) {
+        helper.writableDatabase.delete(table, "id = ?", arrayOf(id.toString()))
+        _changes.value++
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "xolo_memory.db", null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT, minutes INTEGER)")
+            db.execSQL("CREATE INDEX events_at ON events(at)")
+            db.execSQL("CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL)")
+            // Used from Phase 5c on (nightly diary, "about you" profile, imported notes).
+            db.execSQL("CREATE TABLE diary (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, text TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE kv (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, value TEXT)")
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Future versions add migrations here. Never drop tables: memory must survive updates.
+        }
+    }
+
+    private companion object {
+        const val TAG = "Memory"
+        val TABLES = listOf("events", "facts", "diary", "notes", "kv")
+        val COLUMNS = mapOf(
+            "events" to setOf("at", "kind", "detail", "minutes"),
+            "facts" to setOf("at", "text", "source"),
+            "diary" to setOf("day", "text"),
+            "notes" to setOf("at", "title", "text"),
+            "kv" to setOf("key", "value"),
+        )
+    }
+}

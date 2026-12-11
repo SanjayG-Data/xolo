@@ -63,6 +63,7 @@ import app.xolo.debug.CrashReporter
 import app.xolo.debug.DebugOverlay
 import app.xolo.debug.shareText
 import app.xolo.face.FaceView
+import app.xolo.memory.MemoryScreen
 import app.xolo.models.ModelsScreen
 import app.xolo.senses.EyesMode
 import app.xolo.speech.EarsMode
@@ -138,6 +139,8 @@ class MainActivity : ComponentActivity() {
                     val landscape = maxWidth > maxHeight
                     if (screen == Screen.MODELS) {
                         ModelsScreen(app) { screen = Screen.FACE }
+                    } else if (screen == Screen.MEMORY) {
+                        MemoryScreen(app) { screen = Screen.FACE }
                     } else if (screen == Screen.PROMPT) {
                         PromptEditorScreen(app.prompts, app.chat) { screen = Screen.FACE }
                     } else if (!overlayOpen) {
@@ -145,12 +148,12 @@ class MainActivity : ComponentActivity() {
                     } else if (landscape) {
                         Row(Modifier.fillMaxSize()) {
                             FaceArea(snap, app, Modifier.weight(0.45f).fillMaxHeight())
-                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, Modifier.weight(0.55f).fillMaxHeight())
+                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, { screen = Screen.MEMORY }, Modifier.weight(0.55f).fillMaxHeight())
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
                             FaceArea(snap, app, Modifier.weight(0.4f).fillMaxWidth())
-                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, Modifier.weight(0.6f).fillMaxWidth())
+                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, { screen = Screen.MEMORY }, Modifier.weight(0.6f).fillMaxWidth())
                         }
                     }
 
@@ -259,7 +262,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { FACE, MODELS, PROMPT }
+private enum class Screen { FACE, MODELS, PROMPT, MEMORY }
 
 /**
  * The face, plus touch. A tap: wakes Xolo, stops it talking or listening, or surprises it

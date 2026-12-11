@@ -3,6 +3,7 @@ package app.xolo
 import android.app.Application
 import app.xolo.brain.Behaviors
 import app.xolo.brain.ChatController
+import app.xolo.brain.MemoryContext
 import app.xolo.brain.PetBrain
 import app.xolo.brain.PetState
 import app.xolo.brain.PromptBuilder
@@ -10,6 +11,9 @@ import app.xolo.debug.CrashReporter
 import app.xolo.debug.XoloLog
 import app.xolo.llm.LanguageModel
 import app.xolo.llm.LiteRtLanguageModel
+import app.xolo.memory.EventKind
+import app.xolo.memory.Memory
+import app.xolo.memory.WhenLabel
 import app.xolo.models.ModelStore
 import app.xolo.senses.BodySenses
 import app.xolo.senses.Eyesight
@@ -54,6 +58,8 @@ class XoloApp : Application() {
         private set
     lateinit var behaviors: Behaviors
         private set
+    lateinit var memory: Memory
+        private set
 
     private var loadJob: Job? = null
 
@@ -69,10 +75,18 @@ class XoloApp : Application() {
         speech = SpeechStore(this)
         speaker = Speaker(this, appScope, speech.dir)
         ears = Ears(this, appScope, speech.dir)
-        chat = ChatController(appScope, brain, llm, prompts, speaker)
+        memory = Memory(this)
+        chat = ChatController(appScope, brain, llm, prompts, speaker, memory)
         eyes = Eyesight(this)
         body = BodySenses(this)
-        behaviors = Behaviors(appScope, this, brain, chat, speaker, ears, eyes, body)
+        behaviors = Behaviors(appScope, this, brain, chat, speaker, ears, eyes, body, memory)
+        chat.memoryContext = {
+            MemoryContext(
+                minutesSinceSeen = behaviors.minutesSinceSeen(),
+                facts = memory.facts().take(MAX_FACTS_IN_PROMPT).map { it.text },
+                recentChats = memory.events(limit = 3, kind = EventKind.CHAT).map { "${WhenLabel.of(it.at)}: ${it.detail}" },
+            )
+        }
 
         // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
         val chime = Chime()
@@ -119,6 +133,11 @@ class XoloApp : Application() {
                 logRam("brain loaded")
             }
         }
+    }
+
+    private companion object {
+        /** Facts beyond this many are left out of the prompt (Phase 5c picks the relevant ones). */
+        const val MAX_FACTS_IN_PROMPT = 15
     }
 
     private suspend fun logRam(event: String) {

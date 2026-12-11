@@ -71,6 +71,7 @@ fun DebugOverlay(
     onClose: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenPrompt: () -> Unit,
+    onOpenMemory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -334,6 +335,7 @@ fun DebugOverlay(
         Section("Brain")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = onOpenModels) { Text("Brain models…") }
+            Button(onClick = onOpenMemory) { Text("Memory…") }
             OutlinedButton(onClick = onOpenPrompt) { Text("Personality…") }
         }
 
