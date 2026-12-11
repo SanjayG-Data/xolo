@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1 (Phase 4): the senses
+- Eyes follow your face (front camera, ~5 frames per second, nothing saved).
+- Sees you after 10 minutes away → happy eyes and a spoken greeting (at most every 30 min).
+- Nobody around: bored after 5 min (looks around), sleepy after 15, asleep after 30.
+  Your face wakes it again in the daytime.
+- Night (23:00–07:00, change it in the debug panel): sleeps; only the wake phrase or a
+  touch wakes it, and it dozes off again 2 minutes later.
+- Tap → surprised ("Boop!"); 4 fast taps → annoyed; stroking the screen → happy, then love.
+- Shaken → dizzy; picked up → dizzy for a moment; face-down or covered → sleeps.
+- Dark room → sleepy eyes.
+- Debug panel → Senses: what the camera and sensors see, camera switch, "little words"
+  switch, night hours.
+- New permission: camera.
+
 ## 0.1 (Phase 3): the voice
 - Say the wake phrase (default "Xolo"; choose "Hi Nova", "Hey Buddy" and others in the
   debug panel): a short "bloop" plays, the eyes glow and pulse, and Xolo listens. After a short pause in your

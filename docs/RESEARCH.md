@@ -110,6 +110,26 @@ Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/
 - Microphone only while Xolo is on screen (Android blocks background recording without
   a foreground service; that comes in Phase 6).
 
+## Phase 4 notes
+
+- CameraX **1.7.0** (stable, 2026-11-18) from the AndroidX release page; ML Kit
+  `com.google.mlkit:face-detection` **16.1.7** (the BUNDLED model, still the latest on the
+  ML Kit release notes of 2026-12-08). The bundled model is linked into the app, so it
+  works without a network connection; the Play services variant (which downloads its
+  model) is not used.
+- APIs checked on the official reference pages: `ProcessCameraProvider.getInstance` and
+  `bindToLifecycle(owner, selector, useCase)`, `ImageAnalysis` with `ResolutionSelector`
+  and `STRATEGY_KEEP_ONLY_LATEST`, `ImageProxy.getImage()` (still `@ExperimentalGetImage`,
+  so the call is opted in), `InputImage.fromMediaImage(image, rotationDegrees)`, and
+  `FaceDetectorOptions` (fast mode, `setMinFaceSize`). camera-core exposes
+  `annotation-experimental` and `listenablefuture` as API dependencies (checked in its
+  Gradle module file on Google Maven).
+- Camera: front camera, about 960×720, ~5 analysed frames per second (2 while dozing),
+  closed while asleep at night, covered or face-down. Frames are never stored.
+- Accelerometer at ~50 samples/s; proximity and light at the normal rate. The motion
+  rules (shake, pick-up, face-down) are in `MotionDetector.kt` and unit-tested.
+- Battery cost of the camera still to be measured on the S23 (Phase 6 soak test).
+
 ## Phase 2 notes
 
 - LiteRT-LM 0.20.1 API was checked against the library's own sources at tag v0.20.1

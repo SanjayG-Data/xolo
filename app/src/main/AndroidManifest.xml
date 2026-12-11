@@ -10,6 +10,11 @@
     <!-- Phase 3: hearing "Xolo" and what you say. Audio is processed in memory only. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Phase 4: seeing your face with the front camera. Frames are processed in memory only,
+         never saved or logged. Only "a face is there, at this position" is used. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+
     <application
         android:name=".XoloApp"
         android:allowBackup="false"

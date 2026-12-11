@@ -22,6 +22,7 @@ import app.xolo.brain.Emotion
 import app.xolo.brain.FaceEvent
 import app.xolo.brain.PetSnapshot
 import app.xolo.brain.PetState
+import app.xolo.senses.SeenFace
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +59,8 @@ fun FaceView(
     modifier: Modifier = Modifier,
     /** Loudness of Xolo's own voice (0..1); read only while drawing, so it doesn't recompose. */
     voiceLevel: () -> Float = { 0f },
+    /** Where your face is (from the camera), or null; read a few times per second. */
+    lookAt: () -> SeenFace? = { null },
 ) {
     val anim = remember { FaceAnimator() }
     val blink = remember { Animatable(1f) }
@@ -96,11 +99,20 @@ fun FaceView(
         }
     }
 
-    // Small eye movements, with an occasional big look-around.
+    // Looks at you when the camera sees you; otherwise small eye movements and look-arounds.
     LaunchedEffect(sleeping) {
         if (sleeping) { gazeX.animateTo(0f); gazeY.animateTo(0f); return@LaunchedEffect }
+        val follow = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)
         while (isActive) {
+            val face = lookAt()
+            if (face != null && SystemClock.elapsedRealtime() - face.at < 1_500) {
+                launch { gazeX.animateTo(face.x * 0.85f, follow) }
+                launch { gazeY.animateTo(face.y * 0.5f, follow) }
+                delay(200)
+                continue
+            }
             delay(Random.nextLong(1_200, 4_000))
+            if (lookAt() != null) continue
             if (Random.nextFloat() < 0.12f) {
                 lookAround(gazeX, gazeY)
             } else {
