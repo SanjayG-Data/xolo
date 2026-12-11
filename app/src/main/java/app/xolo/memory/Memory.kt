@@ -25,6 +25,9 @@ data class MemoryEvent(val id: Long, val at: Long, val kind: EventKind, val deta
 /** Something Xolo knows about you. [source]: "told" (you said "remember…") or "noticed" (5c). */
 data class Fact(val id: Long, val at: Long, val text: String, val source: String)
 
+/** A timer, alarm or reminder waiting to ring. [kind] is a skills.AlarmKind name. */
+data class StoredAlarm(val id: Long, val at: Long, val kind: String, val label: String, val seconds: Long?)
+
 /**
  * What Xolo remembers, in a small database in the app's private storage.
  * It survives app updates (not uninstalling); Backup/Restore moves it to a new phone.
@@ -90,6 +93,26 @@ class Memory(context: Context) {
     }
 
     suspend fun deleteFact(id: Long) = io { delete("facts", id) }
+
+    // Timers, alarms and reminders (allowed even with the privacy switch: you asked for them).
+    suspend fun addAlarm(at: Long, kind: String, label: String, seconds: Long?): Long = io {
+        helper.writableDatabase.insert("alarms", null, ContentValues().apply {
+            put("at", at); put("kind", kind); put("label", label)
+            if (seconds != null) put("seconds", seconds) else putNull("seconds")
+        })
+    }
+
+    suspend fun alarms(): List<StoredAlarm> = io {
+        helper.readableDatabase.rawQuery("SELECT id, at, kind, label, seconds FROM alarms ORDER BY at", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(StoredAlarm(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3) ?: "", if (c.isNull(4)) null else c.getLong(4)))
+                }
+            }
+        }
+    }
+
+    suspend fun deleteAlarm(id: Long) = io { helper.writableDatabase.delete("alarms", "id = ?", arrayOf(id.toString())); Unit }
     suspend fun deleteEvent(id: Long) = io { delete("events", id) }
 
     suspend fun forgetEverything() = io {
@@ -184,7 +207,7 @@ class Memory(context: Context) {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, "xolo_memory.db", null, 1) {
+    private class Helper(context: Context) : SQLiteOpenHelper(context, "xolo_memory.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT, minutes INTEGER)")
             db.execSQL("CREATE INDEX events_at ON events(at)")
@@ -193,10 +216,16 @@ class Memory(context: Context) {
             db.execSQL("CREATE TABLE diary (id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, text TEXT NOT NULL)")
             db.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL)")
             db.execSQL("CREATE TABLE kv (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, value TEXT)")
+            createAlarms(db)
+        }
+
+        private fun createAlarms(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS alarms (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT, seconds INTEGER)")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // Future versions add migrations here. Never drop tables: memory must survive updates.
+            // Never drop tables: memory must survive updates. Each version only adds.
+            if (oldVersion < 2) createAlarms(db) // Phase 5b: timers, alarms, reminders
         }
     }
 

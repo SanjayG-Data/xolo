@@ -7,6 +7,7 @@ import app.xolo.llm.LlmStatus
 import app.xolo.memory.EventKind
 import app.xolo.memory.FactText
 import app.xolo.memory.Memory
+import app.xolo.skills.SkillOutcome
 import app.xolo.speech.SentenceSplitter
 import app.xolo.speech.Speaker
 import app.xolo.speech.Utterance
@@ -49,6 +50,8 @@ class ChatController(
 ) {
     /** Builds what Xolo remembers for each message (set up by XoloApp). */
     var memoryContext: suspend () -> MemoryContext = { MemoryContext() }
+    /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
+    var skills: suspend (String) -> SkillOutcome? = { null }
     private var summaryJob: Job? = null
     private val _ui = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = _ui.asStateFlow()
@@ -73,8 +76,20 @@ class ChatController(
         val clean = text.trim()
         if (clean.isEmpty()) return
         if (llm.status.value !is LlmStatus.Ready) {
-            _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
-            brain.react(Emotion.SAD, 3_000)
+            // Skills still work without the brain (said in plain words).
+            job = scope.launch {
+                val outcome = runCatching { skills(clean) }.getOrNull()
+                if (outcome == null) {
+                    _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
+                    brain.react(Emotion.SAD, 3_000)
+                    return@launch
+                }
+                _ui.value = ChatUi(busy = true, userText = clean, reply = outcome.plain)
+                if (speaker.isReady()) { speaker.say(outcome.plain); speaker.finish() }
+                _ui.update { it.copy(busy = false) }
+                brain.calm()
+                outcome.after?.invoke()
+            }
             return
         }
         val previous = job
@@ -111,7 +126,13 @@ class ChatController(
                 val context = runCatching { memoryContext() }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
                 }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
-                llm.generate(prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context)).collect { piece ->
+                val outcome = if (fact != null) null else runCatching { skills(clean) }.getOrElse {
+                    XoloLog.e(TAG, "skill failed", it); null
+                }
+                if (outcome != null) XoloLog.v(TAG) { "skill note: ${outcome.note}" }
+                llm.generate(
+                    prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context, skillNote = outcome?.note),
+                ).collect { piece ->
                     if (raw.isEmpty() && piece.isNotEmpty()) {
                         _latency.update { it.copy(firstTokenMs = SystemClock.elapsedRealtime() - start) }
                     }
@@ -140,7 +161,8 @@ class ChatController(
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
-                if (heard != null && speak) onVoiceTurnDone()
+                outcome?.after?.invoke()
+                if (heard != null && speak && outcome?.endsConversation != true) onVoiceTurnDone()
                 scheduleSummary()
             } catch (e: CancellationException) {
                 llm.cancel()

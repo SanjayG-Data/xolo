@@ -10,15 +10,19 @@ import kotlin.math.sin
 
 /**
  * Two tiny sounds, made in code (no sound files):
- * a rising "bloop" when Xolo starts listening, a falling one when it stops without hearing anything.
+ * a rising "bloop" when Xolo starts listening, a falling one when it stops without hearing anything,
+ * and a short tune for timers and alarms.
  * Separate from [Speaker], so playing them does not mute the microphone.
  */
 class Chime {
     private val up: AudioTrack? = build(floatArrayOf(660f, 990f))
     private val down: AudioTrack? = build(floatArrayOf(880f, 587f))
+    // A cheerful little tune for timers, alarms and reminders (about 1 s).
+    private val ring: AudioTrack? = build(floatArrayOf(784f, 988f, 1175f, 1568f, 0f, 1175f, 1568f, 0f, 784f, 988f, 1175f, 1568f))
 
     fun listening() = play(up)
     fun gaveUp() = play(down)
+    fun alarm() = play(ring)
 
     private fun play(t: AudioTrack?) {
         t ?: return
@@ -59,7 +63,7 @@ class Chime {
         /** Total length of a chime, used by the ears to ignore it. */
         const val LENGTH_MS = 2 * NOTE_MS
 
-        /** Soft notes one after the other, each with a short fade in and out (no clicks). */
+        /** Soft notes one after the other, each with a short fade in and out (no clicks). 0 Hz = a short rest. */
         fun tones(freqs: FloatArray): FloatArray {
             val per = RATE * NOTE_MS / 1000
             val fade = RATE * 12 / 1000

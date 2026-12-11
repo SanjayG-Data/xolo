@@ -23,7 +23,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 
 /** Why Xolo is asleep (decides what may wake it). */
-enum class SleepReason { NIGHT, BORED, COVERED, FACE_DOWN }
+enum class SleepReason { NIGHT, BORED, COVERED, FACE_DOWN, TOLD }
 
 /**
  * Phase 4: what Xolo does with its senses, without the language model (so it is instant).
@@ -107,10 +107,20 @@ class Behaviors(
         return NightSchedule.isNight(t.hour * 60 + t.minute, nightStart, nightEnd)
     }
 
+    /** "Go to sleep": sleeps until the wake phrase or a touch (your face doesn't wake it). */
+    fun sleepNow() = goToSleep(SleepReason.TOLD)
+
+    /** Something important (an alarm) needs Xolo awake. */
+    fun wakeFor(why: String) = wakeUp(why)
+
+    /** Checked first on every tap; returns true if it used the tap (e.g. to stop a ringing alarm). */
+    var onTapFirst: () -> Boolean = { false }
+
     // ---- Touch (called by the screen) ----
 
     /** A single tap on the face. */
     fun onTap() {
+        if (onTapFirst()) return
         val s = brain.state.value.state
         when (s) {
             PetState.SLEEPING -> { wakeUp("touch"); say(Lines.wokenByTouch()) }
@@ -242,7 +252,8 @@ class Behaviors(
         val s = brain.state.value.state
         if (s == PetState.LISTENING || s == PetState.THINKING || s == PetState.SPEAKING || chat.ui.value.busy) return
         if (s == PetState.SLEEPING) {
-            if (reason() == SleepReason.COVERED || reason() == SleepReason.FACE_DOWN) return
+            val r = reason()
+            if (r == SleepReason.COVERED || r == SleepReason.FACE_DOWN || r == SleepReason.TOLD) return
             wakeUp("saw you")
         }
         lastGreetAt = now

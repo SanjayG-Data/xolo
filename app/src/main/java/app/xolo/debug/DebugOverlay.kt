@@ -94,6 +94,7 @@ fun DebugOverlay(
     val eyesMode by app.eyes.mode.collectAsStateWithLifecycle()
     val eyesFps by app.eyes.fps.collectAsStateWithLifecycle()
     val sensesStatus by app.behaviors.status.collectAsStateWithLifecycle()
+    val skillsStatus by app.skills.status.collectAsStateWithLifecycle()
     var cameraOn by remember { mutableStateOf(app.eyes.enabled) }
     var words by remember { mutableStateOf(app.behaviors.words) }
     var nightStart by remember { mutableStateOf(app.behaviors.nightStart) }
@@ -333,6 +334,7 @@ fun DebugOverlay(
         }
 
         Section("Brain")
+        Mono(skillsStatus.ifEmpty { "(skills starting…)" })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = onOpenModels) { Text("Brain models…") }
             Button(onClick = onOpenMemory) { Text("Memory…") }

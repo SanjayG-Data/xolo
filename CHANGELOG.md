@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1 (Phase 5b): skills
+- Timers ("set a timer for 5 minutes"), alarms ("wake me up at 7"), reminders ("remind me
+  to call mom at 6 pm" / "in 20 minutes"); ask what's set, or cancel. When one is due,
+  Xolo plays a tune and says it, up to 4 times; tap or say the wake phrase to stop it.
+- Stopwatch: start, stop, "what's on the stopwatch".
+- Games: rock-paper-scissors, guess the number, 20 questions (the app keeps the score
+  and the secret, so Xolo can't cheat). Say "stop" to end a game.
+- "Go to sleep" / "good night": Xolo falls asleep (wake phrase or touch wakes it).
+- "How are you": answered from its mood and the phone's temperature and battery.
+- Skills work even before the brain has loaded (plain short answers).
+- Timers and alarms ring while Xolo is on screen; ringing in the background comes in Phase 6.
+- Fixes: Xolo no longer claims to see you when the camera is off, or to remember while
+  the privacy switch is on.
+
 ## 0.1 (Phase 5a): memory
 - "Remember that …" saves a fact about you ("my sister is Priya" → "Sanjay's sister is
   Priya"); Xolo sees its memory with every message.

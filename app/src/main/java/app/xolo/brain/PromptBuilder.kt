@@ -62,6 +62,8 @@ class PromptBuilder(context: Context) {
         snapshot: PetSnapshot,
         spoken: Boolean = false,
         memory: MemoryContext = MemoryContext(),
+        /** What a skill just did (timer set, game move...), for the reply. */
+        skillNote: String? = null,
         now: LocalDateTime = LocalDateTime.now(),
     ): String {
         val owner = PetProfile.OWNER_NAME
@@ -91,6 +93,7 @@ class PromptBuilder(context: Context) {
                 append(" $owner asked you to remember something, but your privacy switch is on, so you could NOT save it. Say so.")
             }
             append(")\n")
+            skillNote?.let { append(it).append("\n") }
             append("$owner says${if (spoken) " (by voice)" else ""}: $text")
         }
     }

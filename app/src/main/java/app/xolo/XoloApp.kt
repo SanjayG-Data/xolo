@@ -15,6 +15,7 @@ import app.xolo.memory.EventKind
 import app.xolo.memory.Memory
 import app.xolo.memory.WhenLabel
 import app.xolo.models.ModelStore
+import app.xolo.skills.Skills
 import app.xolo.senses.BodySenses
 import app.xolo.senses.Eyesight
 import app.xolo.speech.Chime
@@ -60,6 +61,8 @@ class XoloApp : Application() {
         private set
     lateinit var memory: Memory
         private set
+    lateinit var skills: Skills
+        private set
 
     private var loadJob: Job? = null
 
@@ -91,7 +94,10 @@ class XoloApp : Application() {
 
         // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
         val chime = Chime()
-        ears.onListening = { brain.listening(); chime.listening() }
+        skills = Skills(appScope, this, brain, chat, speaker, memory, chime, behaviors)
+        chat.skills = { text -> skills.handle(text) }
+        behaviors.onTapFirst = { skills.dismissAlarm() } // a tap stops a ringing timer or alarm
+        ears.onListening = { skills.dismissAlarm(); brain.listening(); chime.listening() }
         ears.onGaveUp = {
             if (brain.state.value.state == PetState.LISTENING) {
                 brain.calm()
