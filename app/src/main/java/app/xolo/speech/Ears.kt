@@ -92,6 +92,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
 
     // Models: created and used only on the ears thread.
     private var kws: KeywordSpotter? = null
+    private var kwsLenient: KeywordSpotter? = null // second look at short, unclear speech
     private var vad: Vad? = null
     private var stt: OfflineRecognizer? = null
 
@@ -214,30 +215,10 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             )
         }
         if (kws == null || kwsDirty) {
-            kws?.release()
+            kws?.release(); kwsLenient?.release()
             val keywords = File(speechDir, "keywords.txt").apply { writeText(wakePhrase.keywords) }
-            val k = SpeechCatalog.KWS
-            kws = KeywordSpotter(
-                null,
-                KeywordSpotterConfig(
-                    featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
-                    modelConfig = OnlineModelConfig(
-                        transducer = OnlineTransducerModelConfig(
-                            encoder = file(k, k.keep[0]),
-                            decoder = file(k, k.keep[1]),
-                            joiner = file(k, k.keep[2]),
-                        ),
-                        tokens = file(k, "tokens.txt"),
-                        numThreads = 1,
-                        provider = "cpu",
-                    ),
-                    maxActivePaths = 4,
-                    keywordsFile = keywords.absolutePath,
-                    keywordsScore = 1.5f,
-                    keywordsThreshold = THRESHOLDS[sensitivity - 1],
-                    numTrailingBlanks = 1,
-                ),
-            )
+            kws = keywordSpotter(keywords, THRESHOLDS[sensitivity - 1])
+            kwsLenient = keywordSpotter(keywords, lenientThreshold())
             kwsDirty = false
         }
         if (stt == null) {
@@ -260,11 +241,39 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             )
         }
         XoloLog.i(TAG, "ears models ready in ${SystemClock.elapsedRealtime() - t0} ms " +
-            "(wake phrase \"${wakePhrase.label}\", sensitivity $sensitivity = threshold ${THRESHOLDS[sensitivity - 1]})")
+            "(wake phrase \"${wakePhrase.label}\", sensitivity $sensitivity = threshold ${THRESHOLDS[sensitivity - 1]}, second listen ${lenientThreshold()})")
+    }
+
+    private fun lenientThreshold() = maxOf(0.06f, THRESHOLDS[sensitivity - 1] / 2)
+
+    private fun keywordSpotter(keywords: File, threshold: Float): KeywordSpotter {
+        val k = SpeechCatalog.KWS
+        return KeywordSpotter(
+            null,
+            KeywordSpotterConfig(
+                featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+                modelConfig = OnlineModelConfig(
+                    transducer = OnlineTransducerModelConfig(
+                        encoder = file(k, k.keep[0]),
+                        decoder = file(k, k.keep[1]),
+                        joiner = file(k, k.keep[2]),
+                    ),
+                    tokens = file(k, "tokens.txt"),
+                    numThreads = 1,
+                    provider = "cpu",
+                ),
+                maxActivePaths = 4,
+                keywordsFile = keywords.absolutePath,
+                keywordsScore = 1.5f,
+                keywordsThreshold = threshold,
+                numTrailingBlanks = 1,
+            ),
+        )
     }
 
     private fun releaseModels() {
         kws?.release(); kws = null
+        kwsLenient?.release(); kwsLenient = null
         vad?.release(); vad = null
         stt?.release(); stt = null
         kwsDirty = true
@@ -514,14 +523,51 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         val text = transcribe(said)
         lastSttMs = SystemClock.elapsedRealtime() - t0
         val numbers = "${describe(said, speechChunks)}, mic boost x%.1f, speech-to-text $lastSttMs ms".format(gain)
+        if (text.isBlank() && speechChunks <= SHORT_SPEECH_MS / CHUNK_MS) {
+            // Speech-to-text gives up on very short, far-away speech (a bare "Hi Nova" from across the room).
+            // Let the wake-word detector listen to the same clip again, louder and less strict.
+            if (lenientWake(said)) {
+                XoloLog.i(TAG, "wake phrase heard on second listen (lenient detector, threshold " +
+                    "${lenientThreshold()}; $numbers)")
+                return ""
+            }
+            XoloLog.i(TAG, "short speech, nothing understood ($numbers)")
+            return null
+        }
         if (looksLikeNonsense(text) || !wakePhrase.startsText(text)) {
             XoloLog.i(TAG, "speech without wake phrase ($numbers)")
-            XoloLog.v(TAG) { "speech without wake phrase: $text" }
+            XoloLog.v(TAG) { "speech without wake phrase: ${text.ifBlank { "(nothing understood)" }}" }
             return null
         }
         XoloLog.i(TAG, "wake phrase heard by speech-to-text ($numbers)")
         XoloLog.v(TAG) { "heard: $text" }
         return stripWakeWord(text)
+    }
+
+    /** The lenient wake-word detector on a finished clip, made louder first (peak 0.9). */
+    private fun lenientWake(said: List<FloatArray>): Boolean {
+        val spotter = kwsLenient ?: return false
+        var peak = 0f
+        for (c in said) for (v in c) peak = maxOf(peak, kotlin.math.abs(v))
+        val gain = if (peak > 0.01f) minOf(4f, 0.9f / peak) else 1f
+        val s = spotter.createStream()
+        return try {
+            for (c in said) {
+                val louder = FloatArray(c.size) { (c[it] * gain).coerceIn(-1f, 1f) }
+                s.acceptWaveform(louder, RATE)
+                louder.fill(0f)
+            }
+            s.acceptWaveform(FloatArray(RATE / 2), RATE) // a little silence so the end is decoded
+            s.inputFinished()
+            var hit = false
+            while (spotter.isReady(s)) {
+                spotter.decode(s)
+                if (spotter.getResult(s).keyword.isNotEmpty()) { hit = true; break }
+            }
+            hit
+        } finally {
+            s.release()
+        }
     }
 
     /** Length and loudness of a recording, for the log (numbers only, never the audio). */
@@ -572,6 +618,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         private const val MIN_SPEECH_MS = 320
         private const val LEAD_MS = 600 // audio kept before the first speech (voice detection reacts a bit late)
         private const val TAIL_MS = 300
+        private const val SHORT_SPEECH_MS = 2_000 // "Hi Nova" alone is well under this
         private const val SAID_MAX_MS = 10_000 // longer speech (TV, a long talk) isn't checked for the name
         private const val NO_SPEECH_AFTER_WAKE_MS = 6_000
         private const val FOLLOW_UP_MS = 8_000
