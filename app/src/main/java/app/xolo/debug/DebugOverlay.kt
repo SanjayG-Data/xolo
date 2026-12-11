@@ -43,6 +43,7 @@ import app.xolo.BuildConfig
 import app.xolo.MainActivity
 import app.xolo.XoloApp
 import app.xolo.brain.PetProfile
+import app.xolo.senses.EyesMode
 import app.xolo.speech.EarsMode
 import app.xolo.speech.SpeechCatalog
 import app.xolo.speech.VoiceEngine
@@ -89,6 +90,13 @@ fun DebugOverlay(
     var wakePhrase by remember { mutableStateOf(app.ears.wakePhrase) }
     var micBoost by remember { mutableStateOf(app.ears.micBoost) }
     var sttWake by remember { mutableStateOf(app.ears.sttWake) }
+    val eyesMode by app.eyes.mode.collectAsStateWithLifecycle()
+    val eyesFps by app.eyes.fps.collectAsStateWithLifecycle()
+    val sensesStatus by app.behaviors.status.collectAsStateWithLifecycle()
+    var cameraOn by remember { mutableStateOf(app.eyes.enabled) }
+    var words by remember { mutableStateOf(app.behaviors.words) }
+    var nightStart by remember { mutableStateOf(app.behaviors.nightStart) }
+    var nightEnd by remember { mutableStateOf(app.behaviors.nightEnd) }
     val scope = rememberCoroutineScope()
     val stats by produceState<DeviceStats?>(null) {
         while (true) {
@@ -279,6 +287,34 @@ fun DebugOverlay(
             if (speaking) OutlinedButton(onClick = { app.speaker.stop() }) { Text("Stop") }
             OutlinedButton(onClick = onOpenModels) { Text("Speech files…") }
         }
+
+        Section("Senses")
+        Mono("Eyes: ${eyesMode.label}" + if (eyesMode == EyesMode.WATCHING) ", %.1f frames/s".format(eyesFps) else "")
+        Mono(sensesStatus.ifEmpty { "(starting…)" })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = cameraOn, onCheckedChange = { on ->
+                cameraOn = on
+                app.eyes.setEnabled(on)
+                if (on) (context as? MainActivity)?.askCameraPermission()
+            })
+            Spacer(Modifier.width(8.dp))
+            Text("Look with the front camera (green dot = camera on; nothing is saved)", fontSize = 13.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = words, onCheckedChange = { words = it; app.behaviors.setWords(it) })
+            Spacer(Modifier.width(8.dp))
+            Text("Say little words when greeting, poked, petted or shaken", fontSize = 13.sp)
+        }
+        Stepper("Night starts", "%02d:00".format(nightStart),
+            onMinus = { nightStart = (nightStart - 1).mod(24); app.behaviors.setNight(nightStart, nightEnd) },
+            onPlus = { nightStart = (nightStart + 1).mod(24); app.behaviors.setNight(nightStart, nightEnd) })
+        Stepper("Night ends", "%02d:00".format(nightEnd),
+            onMinus = { nightEnd = (nightEnd - 1).mod(24); app.behaviors.setNight(nightStart, nightEnd) },
+            onPlus = { nightEnd = (nightEnd + 1).mod(24); app.behaviors.setNight(nightStart, nightEnd) })
+        Text(
+            "At night Xolo sleeps; only the wake phrase or a touch wakes it. Same hour twice = no night.",
+            fontSize = 12.sp, color = Color(0xFFB0BEC5),
+        )
 
         Section("Emotions (tap to show for 8 s)")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

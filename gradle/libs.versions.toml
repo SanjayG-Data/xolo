@@ -9,6 +9,8 @@ lifecycle = "2.11.1"
 junit = "4.13.2"
 litertlm = "0.20.1"
 commonsCompress = "1.28.0"
+camerax = "1.7.0"
+mlkitFace = "16.1.7"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -21,6 +23,11 @@ compose-material3 = { module = "androidx.compose.material3:material3" }
 junit = { module = "junit:junit", version.ref = "junit" }
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
+camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+# BUNDLED face detection (model inside the app, works offline), not the Play services one.
+mlkit-face-detection = { module = "com.google.mlkit:face-detection", version.ref = "mlkitFace" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

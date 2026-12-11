@@ -4,7 +4,7 @@ Xolo is a small robot pet that lives on your phone. It sits on your desk with an
 eyes, listens for its name, talks back, and learns your daily routine. It runs **100%
 offline**: the app does not even have permission to use the internet.
 
-> Status: **Phase 3** (face + brain + voice: say "Xolo" and talk to it).
+> Status: **Phase 4** (face + brain + voice + senses: it sees you, greets you, and reacts to touch and movement).
 
 **Importing the brain:** download the model file (see docs/RESEARCH.md), then open the
 debug panel → **Brain models…** → **Import files…** and pick it from Downloads.

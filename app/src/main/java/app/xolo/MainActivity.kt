@@ -2,6 +2,7 @@ package app.xolo
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -15,6 +16,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +64,7 @@ import app.xolo.debug.DebugOverlay
 import app.xolo.debug.shareText
 import app.xolo.face.FaceView
 import app.xolo.models.ModelsScreen
+import app.xolo.senses.EyesMode
 import app.xolo.speech.EarsMode
 import app.xolo.brain.PromptEditorScreen
 import kotlinx.coroutines.delay
@@ -73,8 +77,8 @@ private const val IDLE_AFTER_MS = 60_000L
 private const val OVERLAY_AUTO_CLOSE_MS = 120_000L
 
 class MainActivity : ComponentActivity() {
-    /** Shows Android's "Allow Xolo to record audio?" question (set up inside setContent). */
-    private var askMic: () -> Unit = {}
+    /** Shows Android's "Allow Xolo to ...?" questions (set up inside setContent). */
+    private var askPermissions: (List<String>) -> Unit = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,15 +93,21 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalContentColor provides Color(0xFFE8EAED)) {
                 val snap by brain.state.collectAsStateWithLifecycle()
 
-                // Microphone permission: asked once per start, when the ears are ready but not allowed.
-                val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                    app.ears.setPermission(it)
+                // Microphone and camera permissions: asked once per start, when needed but not allowed.
+                val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                    updatePermissions()
                 }
-                askMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                askPermissions = { perms -> if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray()) }
                 val earsMode by app.ears.mode.collectAsStateWithLifecycle()
+                val eyesMode by app.eyes.mode.collectAsStateWithLifecycle()
                 var askedMic by rememberSaveable { mutableStateOf(false) }
-                LaunchedEffect(earsMode) {
-                    if (earsMode == EarsMode.NO_PERMISSION && !askedMic) { askedMic = true; askMic() }
+                var askedCamera by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(earsMode, eyesMode) {
+                    val need = buildList {
+                        if (earsMode == EarsMode.NO_PERMISSION && !askedMic) { askedMic = true; add(Manifest.permission.RECORD_AUDIO) }
+                        if (eyesMode == EyesMode.NO_PERMISSION && !askedCamera) { askedCamera = true; add(Manifest.permission.CAMERA) }
+                    }
+                    askPermissions(need)
                 }
                 var overlayOpen by rememberSaveable { mutableStateOf(false) }
                 var screen by rememberSaveable { mutableStateOf(Screen.FACE) }
@@ -190,21 +200,44 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        val ears = (application as XoloApp).ears
-        ears.setPermission(checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-        // Android only lets an app use the microphone while it is on screen (until Phase 6 adds
-        // a background service), so the ears pause when Xolo is not visible.
-        ears.setForeground(true)
+        val app = application as XoloApp
+        updatePermissions()
+        // Android only lets an app use the microphone and camera while it is on screen (until
+        // Phase 6 adds a background service), so the ears and eyes pause when Xolo is not visible.
+        app.ears.setForeground(true)
+        app.eyes.attach(this, display?.rotation ?: 0)
+        app.body.start()
     }
 
     override fun onStop() {
-        (application as XoloApp).ears.setForeground(false)
+        val app = application as XoloApp
+        app.ears.setForeground(false)
+        app.eyes.detach()
+        app.body.stop()
         super.onStop()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        (application as XoloApp).eyes.setDisplayRotation(display?.rotation ?: 0)
+    }
+
+    private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun updatePermissions() {
+        val app = application as XoloApp
+        app.ears.setPermission(granted(Manifest.permission.RECORD_AUDIO))
+        app.eyes.setPermission(granted(Manifest.permission.CAMERA))
     }
 
     /** Asks for the microphone (used by the debug overlay when the ears are switched on). */
     fun askMicPermission() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) askMic()
+        if (!granted(Manifest.permission.RECORD_AUDIO)) askPermissions(listOf(Manifest.permission.RECORD_AUDIO))
+    }
+
+    /** Asks for the camera (used by the debug overlay when the eyes are switched on). */
+    fun askCameraPermission() {
+        if (!granted(Manifest.permission.CAMERA)) askPermissions(listOf(Manifest.permission.CAMERA))
     }
 
     override fun onResume() {
@@ -228,24 +261,33 @@ class MainActivity : ComponentActivity() {
 
 private enum class Screen { FACE, MODELS, PROMPT }
 
-/** The face, plus touch: a tap wakes Xolo if asleep, or stops it talking (more touch in Phase 4). */
+/**
+ * The face, plus touch. A tap: wakes Xolo, stops it talking or listening, or surprises it
+ * (many fast taps annoy it). Sliding a finger over it is petting (each ~150 dp = one stroke).
+ */
 @Composable
 private fun FaceArea(snap: PetSnapshot, app: XoloApp, modifier: Modifier) {
-    val brain = app.brain
+    val behaviors = app.behaviors
     Box(
         modifier.pointerInput(Unit) {
-            detectTapGestures(onTap = {
-                when (brain.state.value.state) {
-                    PetState.SLEEPING -> brain.wake()
-                    PetState.THINKING, PetState.SPEAKING -> app.chat.stop() // tap = "stop talking"
-                    PetState.LISTENING -> { app.ears.cancelListening(); brain.calm() }
-                    else -> brain.touch()
+            val strokePx = 150.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                var travel = 0f
+                var strokes = 0
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    travel += (change.position - change.previousPosition).getDistance()
+                    if (travel >= strokePx * (strokes + 1)) { strokes++; behaviors.onStroke() }
+                    if (!change.pressed) break
                 }
-            })
+                if (strokes == 0) behaviors.onTap()
+            }
         },
     ) {
         val voiceLevel by app.speaker.level.collectAsStateWithLifecycle()
-        FaceView(snap, brain.faceEvents, voiceLevel = { voiceLevel })
+        FaceView(snap, app.brain.faceEvents, voiceLevel = { voiceLevel }, lookAt = { app.eyes.face.value })
     }
 }
 

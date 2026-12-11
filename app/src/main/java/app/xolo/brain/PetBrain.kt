@@ -31,6 +31,17 @@ class PetBrain(private val scope: CoroutineScope) {
 
     private var reactionJob: Job? = null
 
+    /** The resting emotion when nothing else is going on (sleepy at night or in the dark). */
+    var mood: Emotion = Emotion.NEUTRAL
+        private set
+
+    fun setMood(emotion: Emotion) {
+        if (emotion == mood) return
+        mood = emotion
+        XoloLog.i(TAG, "mood ${emotion.tag}")
+        _state.update { if (it.state == PetState.IDLE) it.copy(emotion = emotion) else it }
+    }
+
     /** Show [emotion] for [holdMs], then calm down to neutral. */
     fun react(emotion: Emotion, holdMs: Long = 8_000) {
         reactionJob?.cancel()
@@ -40,7 +51,7 @@ class PetBrain(private val scope: CoroutineScope) {
         XoloLog.i(TAG, "react ${emotion.tag}")
         reactionJob = scope.launch {
             delay(holdMs)
-            _state.update { it.copy(state = PetState.IDLE, emotion = Emotion.NEUTRAL) }
+            _state.update { it.copy(state = PetState.IDLE, emotion = mood) }
         }
     }
 
@@ -53,7 +64,7 @@ class PetBrain(private val scope: CoroutineScope) {
     fun wake() {
         reactionJob?.cancel()
         _state.update {
-            it.copy(state = PetState.IDLE, emotion = Emotion.NEUTRAL, lastInteractionAt = now())
+            it.copy(state = PetState.IDLE, emotion = mood, lastInteractionAt = now())
         }
         XoloLog.i(TAG, "wake")
     }
@@ -84,7 +95,7 @@ class PetBrain(private val scope: CoroutineScope) {
     /** Back to a calm, neutral idle (e.g. a reply was stopped). */
     fun calm() {
         reactionJob?.cancel()
-        _state.update { it.copy(state = PetState.IDLE, emotion = Emotion.NEUTRAL, lastInteractionAt = now()) }
+        _state.update { it.copy(state = PetState.IDLE, emotion = mood, lastInteractionAt = now()) }
     }
 
     /** Someone touched or used the app: keeps the screen bright for a while. */

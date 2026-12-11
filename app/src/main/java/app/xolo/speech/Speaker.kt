@@ -272,6 +272,13 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
         _speaking.value = true
         onFirstAudio?.let { it(); onFirstAudio = null }
         val chunk = clip.rate / 30 // ~33 ms pieces, also used for the eye movement
+        if (framesWritten == 0L) {
+            // The speaker was paused: a little silence first, so the start of a short word
+            // isn't swallowed while the audio output wakes up.
+            val lead = FloatArray(clip.rate * LEAD_SILENCE_MS / 1000)
+            val w = t.write(lead, 0, lead.size, AudioTrack.WRITE_BLOCKING)
+            if (w > 0) framesWritten += w
+        }
         var i = 0
         while (i < clip.samples.size && isActive) {
             val n = minOf(chunk, clip.samples.size - i)
@@ -345,5 +352,6 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
     private companion object {
         const val TAG = "Voice"
         const val NEWLINE = 10 // the byte for a line break
+        const val LEAD_SILENCE_MS = 150
     }
 }

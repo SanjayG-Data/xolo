@@ -1,6 +1,7 @@
 package app.xolo
 
 import android.app.Application
+import app.xolo.brain.Behaviors
 import app.xolo.brain.ChatController
 import app.xolo.brain.PetBrain
 import app.xolo.brain.PetState
@@ -10,6 +11,8 @@ import app.xolo.debug.XoloLog
 import app.xolo.llm.LanguageModel
 import app.xolo.llm.LiteRtLanguageModel
 import app.xolo.models.ModelStore
+import app.xolo.senses.BodySenses
+import app.xolo.senses.Eyesight
 import app.xolo.speech.Chime
 import app.xolo.speech.Ears
 import app.xolo.speech.Speaker
@@ -25,7 +28,7 @@ import java.io.File
 
 /**
  * Owns the long-lived parts of Xolo (they survive screen rotations):
- * logging, crash reporting, the brain state machine, the language model, chat and voice.
+ * logging, crash reporting, the brain state machine, the language model, chat, voice and senses.
  */
 class XoloApp : Application() {
     val appScope = MainScope()
@@ -45,6 +48,12 @@ class XoloApp : Application() {
         private set
     lateinit var ears: Ears
         private set
+    lateinit var eyes: Eyesight
+        private set
+    lateinit var body: BodySenses
+        private set
+    lateinit var behaviors: Behaviors
+        private set
 
     private var loadJob: Job? = null
 
@@ -61,6 +70,9 @@ class XoloApp : Application() {
         speaker = Speaker(this, appScope, speech.dir)
         ears = Ears(this, appScope, speech.dir)
         chat = ChatController(appScope, brain, llm, prompts, speaker)
+        eyes = Eyesight(this)
+        body = BodySenses(this)
+        behaviors = Behaviors(appScope, this, brain, chat, speaker, ears, eyes, body)
 
         // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
         val chime = Chime()

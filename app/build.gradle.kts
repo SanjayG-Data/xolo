@@ -71,6 +71,11 @@ dependencies {
     // GitHub release is downloaded and checksum-verified by CI (see build.yml), not stored in git.
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation(libs.commons.compress) // unpacks .tar.bz2 model archives on the phone
+    // Phase 4: seeing your face (front camera, low resolution, a few frames per second).
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.mlkit.face.detection)
 
     testImplementation(libs.junit)
 }
