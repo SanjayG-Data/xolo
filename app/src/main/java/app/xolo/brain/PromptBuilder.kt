@@ -39,14 +39,19 @@ class PromptBuilder(context: Context) {
         .replace("{{PET_NAME}}", PetProfile.PET_NAME)
         .replace("{{OWNER_NAME}}", PetProfile.OWNER_NAME)
 
-    fun userTurn(text: String, snapshot: PetSnapshot, now: LocalDateTime = LocalDateTime.now()): String {
+    fun userTurn(
+        text: String,
+        snapshot: PetSnapshot,
+        spoken: Boolean = false,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): String {
         val owner = PetProfile.OWNER_NAME
         val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH))
         return "(Your clock: $date, ${timeOfDay(now.hour)}. " +
             "Minutes since you last saw $owner: unknown. " +
             "Your current mood: ${snapshot.emotion.tag}. " +
             "About $owner: nothing learned yet.)\n" +
-            "$owner says: $text"
+            "$owner says${if (spoken) " (by voice)" else ""}: $text"
     }
 
     companion object {

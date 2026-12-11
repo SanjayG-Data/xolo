@@ -3,20 +3,29 @@ package app.xolo
 import android.app.Application
 import app.xolo.brain.ChatController
 import app.xolo.brain.PetBrain
+import app.xolo.brain.PetState
 import app.xolo.brain.PromptBuilder
 import app.xolo.debug.CrashReporter
 import app.xolo.debug.XoloLog
 import app.xolo.llm.LanguageModel
 import app.xolo.llm.LiteRtLanguageModel
 import app.xolo.models.ModelStore
+import app.xolo.speech.Chime
+import app.xolo.speech.Ears
+import app.xolo.speech.Speaker
+import app.xolo.speech.SpeechStore
+import app.xolo.speech.VoiceStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * Owns the long-lived parts of Xolo (they survive screen rotations):
- * logging, crash reporting, the brain state machine, the language model and chat.
+ * logging, crash reporting, the brain state machine, the language model, chat and voice.
  */
 class XoloApp : Application() {
     val appScope = MainScope()
@@ -30,6 +39,12 @@ class XoloApp : Application() {
         private set
     lateinit var chat: ChatController
         private set
+    lateinit var speech: SpeechStore
+        private set
+    lateinit var speaker: Speaker
+        private set
+    lateinit var ears: Ears
+        private set
 
     private var loadJob: Job? = null
 
@@ -42,8 +57,39 @@ class XoloApp : Application() {
         models = ModelStore(this)
         prompts = PromptBuilder(this)
         llm = LiteRtLanguageModel(File(cacheDir, "litertlm").apply { mkdirs() })
-        chat = ChatController(appScope, brain, llm, prompts)
+        speech = SpeechStore(this)
+        speaker = Speaker(this, appScope, speech.dir)
+        ears = Ears(this, appScope, speech.dir)
+        chat = ChatController(appScope, brain, llm, prompts, speaker)
+
+        // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
+        val chime = Chime()
+        ears.onListening = { brain.listening(); chime.listening() }
+        ears.onGaveUp = {
+            if (brain.state.value.state == PetState.LISTENING) {
+                brain.calm()
+                chime.gaveUp()
+            }
+        }
+        ears.onUtterance = { heard -> chat.send(heard.text, heard) }
+        chat.onVoiceTurnDone = { ears.followUp() }
+        // Half-duplex: the microphone is ignored while Xolo thinks or talks.
+        appScope.launch {
+            combine(chat.ui, speaker.speaking) { ui, talking -> ui.busy || talking }
+                .collect { ears.setMuted(it) }
+        }
+
         reloadBrain()
+        reloadVoice()
+    }
+
+    /** (Re)loads the voice and the ears, e.g. after speech files were imported or deleted. */
+    fun reloadVoice() {
+        appScope.launch {
+            speaker.load()
+            ears.refresh()
+            if (speaker.status.value is VoiceStatus.Ready) logRam("voice loaded")
+        }
     }
 
     /** (Re)loads the active model. Called at start and when the chosen model changes. */
@@ -58,7 +104,13 @@ class XoloApp : Application() {
                 XoloLog.i("App", "no model installed")
             } else {
                 llm.load(models.fileOf(spec), spec.displayName)
+                logRam("brain loaded")
             }
         }
+    }
+
+    private suspend fun logRam(event: String) {
+        val mb = withContext(Dispatchers.IO) { android.os.Debug.getPss() / 1024 }
+        XoloLog.i("App", "RAM after $event: app $mb MB")
     }
 }

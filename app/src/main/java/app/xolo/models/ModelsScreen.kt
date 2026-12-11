@@ -37,15 +37,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.xolo.XoloApp
 import app.xolo.llm.LlmStatus
+import app.xolo.speech.SpeechCatalog
 import kotlinx.coroutines.launch
 
-/** "Brain models" screen: what's installed, which one is used, and importing new files. */
+/** "Brain models" screen: brain and speech files, what's installed, and importing new files. */
 @Composable
 fun ModelsScreen(app: XoloApp, onBack: () -> Unit) {
     val context = LocalContext.current
     val store = app.models
-    val importState by store.importState.collectAsStateWithLifecycle()
+    val brainImport by store.importState.collectAsStateWithLifecycle()
+    val speechImport by app.speech.importState.collectAsStateWithLifecycle()
+    val importState = if (speechImport !is ImportState.Idle) speechImport else brainImport
     val version by store.version.collectAsStateWithLifecycle()
+    val speechVersion by app.speech.version.collectAsStateWithLifecycle()
     val llmStatus by app.llm.status.collectAsStateWithLifecycle()
     val active = remember(version) { store.active() }
     val totalRamGb = remember {
@@ -54,13 +58,25 @@ fun ModelsScreen(app: XoloApp, onBack: () -> Unit) {
         mi.totalMem / 1e9
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            app.appScope.launch {
-                val before = store.active()
-                val spec = store.import(uri)
-                if (spec != null && (before == null || app.llm.status.value !is LlmStatus.Ready)) app.reloadBrain()
+    // Several files can be picked at once (e.g. all six speech files); they are imported one by one.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        app.appScope.launch {
+            var speechChanged = false
+            for (uri in uris) {
+                val (name, size) = store.queryNameAndSize(uri)
+                val speechSpec = SpeechCatalog.byFileName(name)
+                    ?: SpeechCatalog.all.firstOrNull { size != null && it.sizeBytes == size }
+                if (speechSpec != null) {
+                    if (!app.speech.import(uri, speechSpec, size)) break
+                    speechChanged = true
+                } else {
+                    val before = store.active()
+                    store.import(uri) ?: break
+                    if (before == null || app.llm.status.value !is LlmStatus.Ready) app.reloadBrain()
+                }
             }
+            if (speechChanged) app.reloadVoice()
         }
     }
 
@@ -100,8 +116,12 @@ fun ModelsScreen(app: XoloApp, onBack: () -> Unit) {
                 LinearProgressIndicator(progress = { s.done.toFloat() / s.total }, modifier = Modifier.fillMaxWidth())
                 Text("Keep Xolo open until this finishes.", fontSize = 12.sp, color = Color(0xFFB0BEC5))
             }
-            is ImportState.Done -> Message(s.message, Color(0xFF7CE38B)) { store.clearImportMessage() }
-            is ImportState.Failed -> Message(s.message, Color(0xFFFF8A80)) { store.clearImportMessage() }
+            is ImportState.Done -> Message(s.message, Color(0xFF7CE38B)) {
+                store.clearImportMessage(); app.speech.clearImportMessage()
+            }
+            is ImportState.Failed -> Message(s.message, Color(0xFFFF8A80)) {
+                store.clearImportMessage(); app.speech.clearImportMessage()
+            }
             ImportState.Idle -> {}
         }
 
@@ -109,10 +129,11 @@ fun ModelsScreen(app: XoloApp, onBack: () -> Unit) {
             onClick = { picker.launch(arrayOf("*/*")) },
             enabled = importState !is ImportState.Copying,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Import model file…") }
+        ) { Text("Import files…") }
         Text(
-            "Download one of the files below in your phone's browser first, then tap Import and " +
-                "pick it from Downloads. Xolo copies it into its private storage and checks it.",
+            "Download the files below in your phone's browser first, then tap Import and " +
+                "pick them from Downloads (long-press to pick several). Xolo copies them into its " +
+                "private storage and checks them.",
             fontSize = 12.sp,
             color = Color(0xFFB0BEC5),
         )
@@ -140,11 +161,37 @@ fun ModelsScreen(app: XoloApp, onBack: () -> Unit) {
                                 if (isActive) app.reloadBrain()
                             }) { Text("Delete") }
                         } else {
-                            OutlinedButton(onClick = {
-                                val cm = context.getSystemService(ClipboardManager::class.java)
-                                cm.setPrimaryClip(ClipData.newPlainText("Model link", spec.url))
-                                Toast.makeText(context, "Link copied. Paste it into Chrome.", Toast.LENGTH_LONG).show()
-                            }) { Text("Copy download link") }
+                            OutlinedButton(onClick = { copyLink(context, spec.url) }) { Text("Copy download link") }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text("Voice & hearing files", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 16.dp))
+        Text(
+            "Xolo needs all six to hear \"Xolo\", understand you and talk back. " +
+                "The two voices are both included so you can choose one by ear (debug panel → Voice tester).",
+            fontSize = 13.sp,
+            color = Color(0xFFB0BEC5),
+        )
+        SpeechCatalog.all.forEach { spec ->
+            val installed = remember(speechVersion) { app.speech.isInstalled(spec) }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(spec.role.label, style = MaterialTheme.typography.titleMedium)
+                    Text("${spec.displayName} · ${ModelStore.mb(spec.sizeBytes)} · ${spec.license}", fontSize = 13.sp)
+                    Text(
+                        if (installed) "Installed ✓" else "Not installed",
+                        fontSize = 13.sp,
+                        color = if (installed) Color(0xFF7CE38B) else Color(0xFFB0BEC5),
+                    )
+                    Text("File: ${spec.fileName}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (installed) {
+                            OutlinedButton(onClick = { app.speech.delete(spec); app.reloadVoice() }) { Text("Delete") }
+                        } else {
+                            OutlinedButton(onClick = { copyLink(context, spec.url) }) { Text("Copy download link") }
                         }
                     }
                 }
@@ -152,6 +199,12 @@ fun ModelsScreen(app: XoloApp, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+private fun copyLink(context: android.content.Context, url: String) {
+    val cm = context.getSystemService(ClipboardManager::class.java)
+    cm.setPrimaryClip(ClipData.newPlainText("Download link", url))
+    Toast.makeText(context, "Link copied. Paste it into Chrome.", Toast.LENGTH_LONG).show()
 }
 
 @Composable

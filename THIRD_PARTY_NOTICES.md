@@ -7,6 +7,9 @@ in-app licenses screen).
 |---|---|
 | AndroidX (Core, Activity, Lifecycle, Compose) | Apache License 2.0 |
 | Kotlin standard library and coroutines | Apache License 2.0 |
+| Google LiteRT-LM | Apache License 2.0 |
+| sherpa-onnx (k2-fsa) and the ONNX Runtime inside its AAR | Apache License 2.0 / MIT |
+| Apache Commons Compress, Codec, IO, Lang3 | Apache License 2.0 |
 
 Model files are **not** included in the app. You download them yourself; their licenses
 are listed in [docs/RESEARCH.md](docs/RESEARCH.md).

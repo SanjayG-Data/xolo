@@ -86,6 +86,30 @@ Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/
   file) will read "...a small, playful robot who lives on Sanjay's desk..." (the spec's
   "Home Office" was a leftover placeholder).
 
+## Phase 3 notes (voice)
+
+- **No GPL in the app.** sherpa-onnx 2.0 removed espeak-ng from its core; English voices
+  now need either `piper-phonemize` (contains espeak-ng, GPL-3.0) or a pronunciation
+  dictionary. We use the dictionary `tts-models/lexicon-en-us.txt` (168,662 words,
+  format `word || IPA`). Words that are not in it are **silently skipped**, so the app:
+  - turns numbers, times, ordinals, decimals and symbols into words first
+    (`TextForSpeech`, unit-tested: "13:54" → "thirteen fifty four"),
+  - adds a tiny extra dictionary with "xolo" (`SpeechCatalog.EXTRA_LEXICON`).
+- The dictionary's license is not stated in the file (it looks CMUdict-based): UNVERIFIED.
+- sherpa-onnx APIs were checked against the Kotlin sources of v2.0.4 (`KeywordSpotter.kt`,
+  `Vad.kt`, `OfflineRecognizer.kt`, `Tts.kt`). The AAR is downloaded by CI from the
+  official release and checked with SHA-256 `1a0408dd…0efc` (too big for git).
+- Archives (`.tar.bz2`) are unpacked on the phone with Apache Commons Compress 1.28.0.
+  Only the needed files are kept (no test WAVs, no espeak data). The SHA-256 is computed
+  over the downloaded file while unpacking.
+- Wake word: KWS model `zh-en-3M`, keywords `Z OW1 L OW2`, `Z OW1 L OW0`, `Z OW1 L AH0`.
+  The KWS only runs while Silero VAD hears speech (plus 1 s of audio from before), which
+  keeps the CPU mostly idle when the room is quiet. Thresholds per sensitivity level:
+  0.40 / 0.32 / 0.25 / 0.18 / 0.12. Needs tuning on the real phone.
+- Pitch: raised with `AudioTrack` playback parameters (default 1.15).
+- Microphone only while Xolo is on screen (Android blocks background recording without
+  a foreground service; that comes in Phase 6).
+
 ## Phase 2 notes
 
 - LiteRT-LM 0.20.1 API was checked against the library's own sources at tag v0.20.1
