@@ -118,9 +118,10 @@ and the next starts only after the debug logs from that test have been reviewed.
 * A foreground service, so ears, eyes and alarms keep working in the background and with
   the screen off.
 * Phone health: lighter work when warm, and an "overheated" face and a paused brain when hot.
-* Crash recovery and auto-start after a reboot (optionally as the phone's home screen).
-* A first-run setup wizard: permissions, model import, the pet's name (= the wake phrase),
-  the owner's name and language.
+* Crash recovery: the brain reloads itself if it fails, and alarms survive a reboot. As the
+  phone's home screen (optional), Xolo also comes back on its own after a restart.
+* A first-run setup wizard: the pet's name, the owner's name, the wake phrase, the language,
+  permissions and model import.
 * A device check that recommends a "small and fast" or "smart and slower" model and warns
   if the phone is too weak.
 * An About screen with the license of every model and library.
@@ -261,6 +262,41 @@ Your pet's memory is kept, because every version is signed with the same key.
   **+** → choose **Xolo** → **Add**.
 * **Turn off battery optimization for Xolo:**
   Settings → **Apps** → **Xolo** → **Battery** → choose **Unrestricted**.
+
+### 3. First start
+
+Xolo opens a **setup page** the first time:
+
+1. Type the pet's name and your name.
+2. Pick a wake phrase (what you say to call it).
+3. Tap **Allow** next to Microphone, Camera and Notifications, and answer **Allow** on
+   each Android question. (Pick **While using the app** for the microphone and camera.)
+4. Read the phone check: it says which brain file suits this phone.
+5. Tap **Save and import files…** and import the files from the tables above.
+
+You can open the setup again at any time: debug panel → **Phone** → **Setup…**.
+
+**Running with the screen off:** while Xolo is running, a quiet notification
+*"Xolo is awake"* shows. That is Android's rule for apps that listen in the background.
+To switch it off: debug panel → **Phone** → *Keep listening and watching when the screen is off*.
+
+**As the home screen (optional):** debug panel → **Phone** → *Use Xolo as the home screen*,
+then pick **Xolo** in Android's list and tap **Set as default**. To undo it, switch it off
+and pick **One UI Home** again.
+
+### Troubleshooting
+
+| Problem | Try this |
+|---|---|
+| Xolo doesn't hear its name with the screen off | Open Xolo once after a restart (Android only lets it start the microphone while it is on screen). Check the *"Xolo is awake"* notification is there. |
+| No *"Xolo is awake"* notification | Debug panel → Phone → **Allow notifications**, then switch *Keep listening…* off and on. |
+| A timer rang late, or Xolo said it missed one | Do the *Never sleeping apps* and *Unrestricted* steps above. |
+| Sweaty face and *"I'm too hot to think"* | The phone is hot. Take off its case, move it out of the sun, or unplug the charger for a while. Xolo thinks again when it cools down. |
+| The brain shows *Failed* | Xolo tries once more after 2 minutes. If it still fails, restart the phone, or pick a smaller brain in **Brain models…**. |
+| Xolo crashed | It shows the crash next time it opens. Tap **Share** and send it to the developer. |
+| Nothing happens when I say the wake phrase | Debug panel → Voice: check the ears are on and the phrase is the one you picked. Try a higher *Wake sensitivity*. |
+
+The full 24-hour test is in [docs/SOAK_TEST.md](docs/SOAK_TEST.md).
 
 ---
 

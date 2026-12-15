@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
                     permissionsChanged.intValue++
                 }
                 askPermissions = { perms -> if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray()) }
+                var screen by rememberSaveable { mutableStateOf(if (Setup.done(this@MainActivity)) Screen.FACE else Screen.SETUP) }
                 val earsMode by app.ears.mode.collectAsStateWithLifecycle()
                 val eyesMode by app.eyes.mode.collectAsStateWithLifecycle()
                 var askedMic by rememberSaveable { mutableStateOf(false) }
@@ -124,7 +125,6 @@ class MainActivity : ComponentActivity() {
                     askPermissions(need)
                 }
                 var overlayOpen by rememberSaveable { mutableStateOf(false) }
-                var screen by rememberSaveable { mutableStateOf(if (Setup.done(this)) Screen.FACE else Screen.SETUP) }
                 BackHandler(enabled = screen != Screen.FACE) { screen = Screen.FACE }
                 var crashText by remember { mutableStateOf(CrashReporter.pending(this)) }
 

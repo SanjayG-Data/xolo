@@ -143,3 +143,22 @@ Model download prefix: `https://github.com/k2-fsa/sherpa-onnx/releases/download/
   (Play Store model delivery), which adds FOREGROUND_SERVICE(_DATA_SYNC), WAKE_LOCK and
   RECEIVE_BOOT_COMPLETED permissions. Xolo does not use Play delivery. Try excluding it
   and re-test model loading on the S23. (INTERNET stays removed and is checked by CI.)
+
+## Phase 6 notes (background, alarms, heat)
+
+- **Foreground service** (`microphone|camera` types, `androidx.lifecycle:lifecycle-service`
+  2.11.1). Android 14+ only lets an app start a microphone or camera service while it is
+  on screen, and never from `BOOT_COMPLETED`, so the service starts when Xolo is opened and
+  is not restarted by Android on its own (`START_NOT_STICKY`).
+- **Alarms:** `AlarmManager.setAlarmClock()` when exact alarms are allowed (`USE_EXACT_ALARM`
+  on Android 13+, `SCHEDULE_EXACT_ALARM` on Android 12), otherwise `setAndAllowWhileIdle()`.
+  The ringing notification uses a full-screen intent, like alarm-clock apps.
+- **Heat:** `PowerManager` thermal status (listener) plus the battery temperature every
+  minute. Warm = thermal MODERATE or 42 °C; hot = SEVERE or 46 °C; 2 °C gap before cooling
+  counts. These limits are starting values; tune them after the soak test.
+- **Play AI delivery is kept.** LiteRT-LM 0.20.1 brings in
+  `com.google.android.play:ai-delivery`, which adds FOREGROUND_SERVICE_DATA_SYNC,
+  WAKE_LOCK and RECEIVE_BOOT_COMPLETED to the merged manifest. It adds no INTERNET
+  permission (CI checks the final APK). Removing it was not done, because whether
+  LiteRT-LM still loads models without it can only be checked on a phone.
+

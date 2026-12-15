@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1 (Phase 6): background, alarms, heat, setup
+- Runs in the background: a foreground service keeps the ears and eyes working with the
+  screen off or another app open (a quiet "Xolo is awake" notification shows). Setting:
+  debug panel → Phone. Fewer camera frames while the screen is off.
+- Timers, alarms and reminders are handed to Android's alarm clock, so they ring even if
+  Android closed Xolo, and again after a restart. A notification with **Stop** shows while
+  something rings.
+- Phone heat: warm = fewer camera frames and shorter replies; hot = sweaty face, camera off,
+  no thinking ("I'm too hot to think right now"), then "Ahh, much better!".
+- First-start setup page: names, wake phrase, language, permissions, a phone check that
+  suggests a brain model, and the brain and voice files.
+- The pet's and owner's names are settings now (were fixed in the code).
+- About screen with the version and every license. Optional home-screen mode.
+- The brain reloads once by itself if loading failed.
+- docs/SOAK_TEST.md (24-hour checklist) and a troubleshooting table in the README.
+
 ## 0.1 (Phase 5c): routine, diary and notes
 - Xolo works out your routine from its log (plain code): usual start and finish time on
   weekdays and at weekends, and how long you usually sit. It asks once before saving a
