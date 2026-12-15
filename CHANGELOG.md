@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1 (Phase 7): robot body
+- Firmware for an ESP32-S3 (`firmware/xolo_body`): a Bluetooth Low Energy service that
+  drives two servos on a pan-tilt stand, with smooth eased movement, turning toward your
+  face, and gestures for each emotion (nod, shake, droop, sway). Servos rest when still.
+- CI compiles it (arduino-cli 1.6.0, arduino-esp32 3.3.13, ESP32Servo 3.2.1) and adds
+  `xolo-body-<version>.bin` to every release; flash it from Chrome with Espressif's web flasher.
+- App: debug panel → Robot body (Find and connect, Forget, Nod/Shake/Happy tests). It sends
+  your face position at most 10 times a second and Xolo's emotions, and reconnects by itself.
+- docs/BODY.md: parts list, wiring (servos on their own 5 V supply), flashing, fixes.
+
 ## 0.1 (Phase 6): background, alarms, heat, setup
 - Runs in the background: a foreground service keeps the ears and eyes working with the
   screen off or another app open (a quiet "Xolo is awake" notification shows). Setting:

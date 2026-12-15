@@ -132,8 +132,8 @@ and the next starts only after the debug logs from that test have been reviewed.
   (SG90 / MG90S).
 * Smooth movement, turning to look at your face, and nod or shake gestures that follow the
   emotions.
-* Flashed from Chrome in a few clicks (ESP Web Tools over Web Serial), with no drivers.
-* A parts list and wiring diagram. The servos get their own 5 V supply.
+* Flashed from Chrome in a few clicks with Espressif's web flasher (Web Serial), with nothing to install.
+* A parts list and wiring diagram. The servos get their own 5 V supply. See [docs/BODY.md](docs/BODY.md).
 
 ---
 

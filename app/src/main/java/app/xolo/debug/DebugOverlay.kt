@@ -43,6 +43,7 @@ import app.xolo.BuildConfig
 import app.xolo.MainActivity
 import app.xolo.XoloApp
 import app.xolo.brain.PetProfile
+import app.xolo.body.BodyLink
 import app.xolo.setup.HomeScreen
 import app.xolo.system.Heat
 import app.xolo.system.SystemAlarms
@@ -110,6 +111,8 @@ fun DebugOverlay(
     val inBackground by XoloService.running.collectAsStateWithLifecycle()
     var backgroundOn by remember { mutableStateOf(XoloService.enabled(context)) }
     var homeOn by remember { mutableStateOf(HomeScreen.isOn(context)) }
+    val bodyStatus by app.bodyLink.status.collectAsStateWithLifecycle()
+    val bodyConnected by app.bodyLink.connected.collectAsStateWithLifecycle()
     val stats by produceState<DeviceStats?>(null) {
         while (true) {
             value = withContext(Dispatchers.Default) { runCatching { DeviceStats.read(context) }.getOrNull() }
@@ -375,6 +378,22 @@ fun DebugOverlay(
             }
             OutlinedButton(onClick = onOpenSetup) { Text("Setup…") }
             OutlinedButton(onClick = onOpenAbout) { Text("About and licenses…") }
+        }
+
+        Section("Robot body (optional)")
+        Mono("Body: $bodyStatus")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = {
+                if (!app.bodyLink.hasPermission()) (context as? MainActivity)?.ask(BodyLink.PERMISSIONS)
+                else app.bodyLink.findAndConnect()
+            }) { Text(if (app.bodyLink.hasPermission()) "Find and connect" else "Allow Nearby devices") }
+            if (app.bodyLink.paired) OutlinedButton(onClick = { app.bodyLink.forget() }) { Text("Forget body") }
+            if (bodyConnected) {
+                OutlinedButton(onClick = { app.bodyLink.test("N") }) { Text("Nod") }
+                OutlinedButton(onClick = { app.bodyLink.test("S") }) { Text("Shake") }
+                OutlinedButton(onClick = { app.bodyLink.test("happy") }) { Text("Happy") }
+                OutlinedButton(onClick = { app.bodyLink.test("C") }) { Text("Look ahead") }
+            }
         }
 
         Section("Debug log")

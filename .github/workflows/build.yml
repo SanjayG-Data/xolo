@@ -21,6 +21,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      name: ${{ steps.ver.outputs.name }}
     defaults:
       run:
         shell: bash  # runs with -e -o pipefail: any failed check fails the build
@@ -132,3 +134,49 @@ jobs:
           gh release create "$tag" "${{ steps.apk.outputs.file }}" \
             --target "$GITHUB_SHA" --title "Xolo ${{ steps.ver.outputs.name }}" \
             --notes-file notes.md $flags
+
+  # Phase 7: the robot body firmware (ESP32-S3). Runs after the app build and adds one
+  # .bin file to the same release. If it fails, the app release is still there.
+  firmware:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARDUINO_CLI_VERSION: "1.6.0"
+      ARDUINO_CLI_SHA256: "321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250"
+      ESP32_CORE: "3.3.13"
+      ESP32_SERVO: "3.2.1"
+      ESP32_INDEX: "https://espressif.github.io/arduino-esp32/package_esp32_index.json"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install arduino-cli (official release, checksum-verified)
+        run: |
+          f="arduino-cli_${ARDUINO_CLI_VERSION}_Linux_64bit.tar.gz"
+          curl -sSfL -o "$f" "https://github.com/arduino/arduino-cli/releases/download/v${ARDUINO_CLI_VERSION}/$f"
+          echo "${ARDUINO_CLI_SHA256}  $f" | sha256sum -c -
+          mkdir -p "$HOME/bin"
+          tar -xzf "$f" -C "$HOME/bin" arduino-cli
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Install the ESP32 core and the servo library
+        run: |
+          arduino-cli core update-index --additional-urls "$ESP32_INDEX"
+          arduino-cli core install "esp32:esp32@${ESP32_CORE}" --additional-urls "$ESP32_INDEX"
+          arduino-cli lib install "ESP32Servo@${ESP32_SERVO}"
+
+      - name: Compile the firmware
+        run: |
+          arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=4M" \
+            --warnings default --output-dir build firmware/xolo_body
+          ls -la build
+          cp build/xolo_body.ino.merged.bin "xolo-body-${{ needs.build.outputs.name }}.bin"
+
+      - name: Add the firmware to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v${{ needs.build.outputs.name }}" "xolo-body-${{ needs.build.outputs.name }}.bin" --clobber

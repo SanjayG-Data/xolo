@@ -1,6 +1,7 @@
 package app.xolo
 
 import android.app.Application
+import app.xolo.body.BodyLink
 import app.xolo.brain.Behaviors
 import app.xolo.brain.ChatController
 import app.xolo.brain.MemoryContext
@@ -75,6 +76,8 @@ class XoloApp : Application() {
         private set
     lateinit var health: PhoneHealth
         private set
+    lateinit var bodyLink: BodyLink
+        private set
 
     private var loadJob: Job? = null
 
@@ -148,6 +151,9 @@ class XoloApp : Application() {
                 last = heat
             }
         }
+
+        // Phase 7: the optional robot body follows your face and Xolo's feelings.
+        bodyLink = BodyLink(this, appScope, brain, eyes)
 
         reloadBrain()
         reloadVoice()
