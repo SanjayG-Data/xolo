@@ -64,6 +64,7 @@ class XoloService : LifecycleService() {
         ringJob?.cancel()
         if (!attached) {
             attached = true
+            app.wakeUp()
             app.ears.setForeground(true)
             app.eyes.detach()
             app.eyes.attach(this, rotation())

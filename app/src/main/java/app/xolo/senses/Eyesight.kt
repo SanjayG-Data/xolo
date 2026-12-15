@@ -200,9 +200,14 @@ class Eyesight(context: Context) {
                 bound = false
                 _mode.value = EyesMode.FAILED
                 XoloLog.e(TAG, "camera could not start: ${e.message}", e)
+                // E.g. another app had the camera: try again in a minute.
+                retry.removeCallbacksAndMessages(null)
+                retry.postDelayed({ if (_mode.value == EyesMode.FAILED) update() }, 60_000)
             }
         }, ContextCompat.getMainExecutor(appContext))
     }
+
+    private val retry = android.os.Handler(android.os.Looper.getMainLooper())
 
     private fun unbind() {
         if (!bound) return

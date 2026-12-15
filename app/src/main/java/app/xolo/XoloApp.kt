@@ -33,7 +33,9 @@ import app.xolo.speech.SpeechStore
 import app.xolo.speech.VoiceStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -45,7 +47,11 @@ import java.io.File
  * logging, crash reporting, the brain state machine, the language model, chat, voice and senses.
  */
 class XoloApp : Application() {
-    val appScope = MainScope()
+    /**
+     * Lives as long as the app. An error in one background task is logged instead of closing the
+     * whole app (it runs all day; one bad moment must not stop it).
+     */
+    val appScope = MainScope() + CoroutineExceptionHandler { _, e -> XoloLog.e("App", "background task failed", e) }
     lateinit var brain: PetBrain
         private set
     lateinit var models: ModelStore
@@ -154,10 +160,21 @@ class XoloApp : Application() {
 
         // Phase 7: the optional robot body follows your face and Xolo's feelings.
         bodyLink = BodyLink(this, appScope, brain, eyes)
+        behaviors.onBody = { bodyLink.connected.value }
 
-        reloadBrain()
+        // The brain (about 2.5 GB) loads when Xolo is opened or runs in the background (see wakeUp),
+        // not when Android starts the app for a moment (after a restart, an update or an alarm).
         reloadVoice()
         watchBrain()
+    }
+
+    private var brainStarted = false
+
+    /** Xolo is on screen or running in the background: load the brain if it isn't yet. */
+    fun wakeUp() {
+        if (brainStarted) return
+        brainStarted = true
+        reloadBrain()
     }
 
     /** If loading the brain failed (e.g. not enough memory right after start), try once more after 2 minutes. */
@@ -188,7 +205,7 @@ class XoloApp : Application() {
     fun reloadBrain() {
         loadJob?.cancel()
         loadJob = appScope.launch {
-            chat.stop()
+            chat.stopAll() // nothing may still be using the old brain
             chat.resetConversation()
             val spec = models.active()
             if (spec == null) {

@@ -258,7 +258,10 @@ class Skills(
     private suspend fun reload() {
         alarms = memory.alarms()
         // Phase 6: Android's alarm clock wakes Xolo for the next one, even if it was stopped.
-        SystemAlarms.schedule(appContext, alarms.minOfOrNull { it.at })
+        // Only future ones: one that is already due is handled by the loop here (else Android would
+        // fire again every few seconds while something else is still ringing).
+        val now = System.currentTimeMillis()
+        SystemAlarms.schedule(appContext, alarms.filter { it.at > now }.minOfOrNull { it.at })
     }
 
     /** Android's alarm clock went off (or the phone restarted): check right away. */

@@ -80,8 +80,13 @@ ESP32 USB-C   ───────────────────── ph
   (`Ehappy`), nod (`N`), shake (`S`), sleep (`Z`) and wake (`W`).
 - The firmware nudges the head toward your face a little at a time (as the head turns, your
   face moves to the middle of the picture), and adds gesture movements on top.
-- Movement is smoothed (eased, at most about 150° a second). Servos are switched off when
-  nothing moves for 1.5 s, so they don't buzz or get warm.
+- Movement is smoothed (eased, at most about 150° a second). The pan servo is switched off
+  when nothing moves for 1.5 s, so it doesn't buzz or get warm. The tilt servo stays on,
+  because it holds the phone's weight.
+- While the body is connected, the app ignores "picked up" and "shaken" from the phone's
+  motion sensor (the body's own moves would trigger them).
+- The body has no Bluetooth pairing code: a phone nearby running a BLE tool could move it,
+  but only within the angle limits.
 - If it loses you for 30 s, it slowly looks straight ahead again.
 - Built with arduino-esp32 3.3.13 and the ESP32Servo 3.2.1 library; CI compiles it with
   arduino-cli 1.6.0 and attaches the single merged `.bin` (flash at address 0) to each release.

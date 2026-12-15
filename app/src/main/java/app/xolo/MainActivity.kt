@@ -234,6 +234,8 @@ class MainActivity : ComponentActivity() {
         app.eyes.setScreenOff(false)
         // Phase 6: the background service keeps the ears and eyes working when Xolo is not on screen.
         // Android only lets it start while Xolo is visible, so it is (re)started here.
+        app.wakeUp() // loads the brain the first time
+        app.ears.retryIfFailed()
         XoloService.handBack = { attachSenses() } // if the service stops while Xolo is on screen
         XoloService.start(this)
         if (!XoloService.running.value) attachSenses()

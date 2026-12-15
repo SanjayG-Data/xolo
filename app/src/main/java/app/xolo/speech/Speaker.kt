@@ -235,7 +235,7 @@ class Speaker(private val context: Context, private val scope: CoroutineScope, p
                     is Item.End -> myClips.send(Clip.End(item.done))
                     is Item.Say -> {
                         val engine = tts ?: continue
-                        val text = TextForSpeech.prepare(item.text)
+                        val text = runCatching { TextForSpeech.prepare(item.text) }.getOrDefault(item.text)
                         if (text.isBlank()) continue
                         val s = settings
                         val t0 = SystemClock.elapsedRealtime()

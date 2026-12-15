@@ -297,6 +297,11 @@ class Memory(context: Context) {
             // Never drop tables: memory must survive updates. Each version only adds.
             if (oldVersion < 2) createAlarms(db) // Phase 5b: timers, alarms, reminders
         }
+
+        /** An older Xolo installed over a newer one: newer versions only add, so keep everything as it is. */
+        override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            XoloLog.w(TAG, "memory database is from a newer Xolo (v$oldVersion); keeping it as it is")
+        }
     }
 
     private companion object {

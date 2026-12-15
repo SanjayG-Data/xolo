@@ -59,10 +59,14 @@ object NotesSearch {
      * The pieces that best match [query], best first (at most [limit], together at most [maxChars]).
      * A piece needs at least one shared word, weighted by how rare the word is across all pieces.
      */
-    fun <T> search(query: String, pieces: List<T>, text: (T) -> String, limit: Int = 2, maxChars: Int = 900): List<T> {
+    fun <T> search(
+        query: String, pieces: List<T>, text: (T) -> String, limit: Int = 2, maxChars: Int = 900,
+        /** The words of each piece, worked out once when the notes are loaded (optional, saves time). */
+        wordSets: List<Set<String>>? = null,
+    ): List<T> {
         val q = words(query).toSet()
         if (q.isEmpty() || pieces.isEmpty()) return emptyList()
-        val docs = pieces.map { words(text(it)).toSet() }
+        val docs = wordSets?.takeIf { it.size == pieces.size } ?: pieces.map { words(text(it)).toSet() }
         val df = HashMap<String, Int>()
         docs.forEach { d -> d.forEach { w -> if (w in q) df[w] = (df[w] ?: 0) + 1 } }
         val n = pieces.size.toDouble()

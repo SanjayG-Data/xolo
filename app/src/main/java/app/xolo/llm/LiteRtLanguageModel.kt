@@ -12,6 +12,9 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +34,12 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "xolo-llm") }
         .asCoroutineDispatcher()
 
+    /**
+     * One thing at a time: a reply that is still being written holds this lock, so loading,
+     * unloading or a new conversation can never close the engine underneath it (native crash).
+     */
+    private val lock = Mutex()
+
     @Volatile private var engine: Engine? = null
     @Volatile private var conversation: Conversation? = null
 
@@ -40,6 +49,11 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
     override val stats: StateFlow<LlmStats> = _stats.asStateFlow()
 
     override suspend fun load(file: File, displayName: String) = withContext(thread) {
+        cancel() // stop a reply that is still being written, then wait for it below
+        lock.withLock { loadLocked(file, displayName) }
+    }
+
+    private fun loadLocked(file: File, displayName: String) {
         closeAll()
         _status.value = LlmStatus.Loading(displayName)
         XoloLog.i(TAG, "loading $displayName (${file.length() / 1_000_000} MB)")
@@ -79,11 +93,18 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
     }
 
     override suspend fun unload() = withContext(thread) {
-        closeAll()
-        _status.value = LlmStatus.NoModel
+        cancel()
+        lock.withLock {
+            closeAll()
+            _status.value = LlmStatus.NoModel
+        }
     }
 
     override suspend fun newConversation(systemPrompt: String, maxReplyTokens: Int) = withContext(thread) {
+        lock.withLock { newConversationLocked(systemPrompt, maxReplyTokens) }
+    }
+
+    private fun newConversationLocked(systemPrompt: String, maxReplyTokens: Int) {
         val eng = engine ?: error("No model loaded")
         conversation?.let { runCatching { it.close() } }
         conversation = null
@@ -103,7 +124,9 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
         XoloLog.i(TAG, "new conversation")
     }
 
-    override fun generate(text: String): Flow<String> = flow {
+    override fun generate(text: String): Flow<String> = flow { lock.withLock { generateLocked(text) } }.flowOn(thread)
+
+    private suspend fun FlowCollector<String>.generateLocked(text: String) {
         val conv = conversation ?: error("No conversation")
         val t0 = SystemClock.elapsedRealtime()
         var first = -1L
@@ -127,7 +150,7 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
         XoloLog.i(TAG, "reply: first piece ${_stats.value.firstTokenMs} ms, " +
             "%.1f pieces/s, %d pieces, context %s tokens".format(
                 _stats.value.tokensPerSecond ?: 0.0, pieces, _stats.value.contextTokens))
-    }.flowOn(thread)
+    }
 
     override fun cancel() {
         runCatching { conversation?.cancelProcess() }

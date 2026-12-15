@@ -33,7 +33,7 @@ const float PAN_CENTER = 90, TILT_CENTER = 90;
 
 const int TICK_MS = 20;                  // 50 updates per second
 const unsigned long LOOK_LOST_MS = 30000; // no face for this long: drift back to straight ahead
-const unsigned long DETACH_AFTER_MS = 1500; // servos rest (no buzzing) when nothing moves
+const unsigned long DETACH_AFTER_MS = 1500; // the pan servo rests (no buzzing) when nothing moves
 
 Servo panServo, tiltServo;
 QueueHandle_t commands;                  // BLE callbacks run in another task: pass text through a queue
@@ -106,7 +106,7 @@ void handle(const String &cmd) {
     basePan = PAN_CENTER; baseTilt = TILT_CENTER;
   } else if (c == 'Z') {
     sleeping = true; gestureLen = 0; offPan = offTilt = 0;
-    basePan = PAN_CENTER; baseTilt = clampf(TILT_CENTER + 25, TILT_MIN, TILT_MAX);
+    basePan = PAN_CENTER; baseTilt = clampf(TILT_CENTER + 15, TILT_MIN, TILT_MAX);
   } else if (c == 'W') {
     sleeping = false; basePan = PAN_CENTER; baseTilt = TILT_CENTER;
   }
@@ -148,13 +148,13 @@ void moveServos() {
     lastMoveAt = millis();
     if (!attached) {
       panServo.attach(PAN_PIN, 500, 2400);
-      tiltServo.attach(TILT_PIN, 500, 2400);
       attached = true;
     }
     writeServos();
   } else if (attached && millis() - lastMoveAt > DETACH_AFTER_MS) {
-    panServo.detach(); // a resting servo does not buzz or get warm
-    tiltServo.detach();
+    // The pan servo rests (no buzzing, no heat). The tilt servo stays on: it carries the phone,
+    // which would otherwise slowly push the head down.
+    panServo.detach();
     attached = false;
   }
 }

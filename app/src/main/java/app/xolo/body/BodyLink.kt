@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -229,6 +230,8 @@ class BodyLink(context: Context, private val scope: CoroutineScope, private val 
             delay(100)
             if (command == null) {
                 while (events.tryReceive().isSuccess) Unit // nothing to send to: drop old ones
+                look = null
+                _connected.first { it } // sleep until a body is connected (no wakeups without one)
                 continue
             }
             while (true) {

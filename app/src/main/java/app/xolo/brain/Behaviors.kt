@@ -199,8 +199,12 @@ class Behaviors(
 
     // ---- Body ----
 
+    /** Phase 7: true while the robot body holds the phone (its own moves are not "picked up" or "shaken"). */
+    var onBody: () -> Boolean = { false }
+
     private fun onMotion(e: MotionEvent) {
         val s = brain.state.value.state
+        if (onBody() && (e == MotionEvent.PICKED_UP || e == MotionEvent.SHAKEN)) return
         when (e) {
             MotionEvent.SHAKEN -> {
                 if (s == PetState.THINKING || s == PetState.SPEAKING) chat.stop()
@@ -258,7 +262,7 @@ class Behaviors(
         lastFaceAt = now
         if (!faceVisible) {
             faceVisible = true
-            XoloLog.i(TAG, "face seen (away ${away / 60_000} min, size %.2f)".format(face.size))
+            XoloLog.v(TAG) { "face seen (away ${away / 60_000} min, size %.2f)".format(face.size) }
             if (away >= AWAY_MS) maybeGreet()
         }
     }
@@ -309,7 +313,7 @@ class Behaviors(
         val resumed = if (watching && !wasWatching) presence.resume(System.currentTimeMillis()) else null
         wasWatching = watching
         if (watching) ((resumed ?: presence.tick(System.currentTimeMillis())) as? PresenceTracker.Change.Left)?.let { l ->
-            XoloLog.i(TAG, "you left (stayed ${l.minutes} min)")
+            XoloLog.v(TAG) { "you left (stayed ${l.minutes} min)" }
             scope.launch { memory.logEvent(EventKind.LEFT, "stayed ${l.minutes} min", minutes = l.minutes, at = l.at) }
         }
         val night = isNight()

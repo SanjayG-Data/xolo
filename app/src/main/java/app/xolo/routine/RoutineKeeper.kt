@@ -18,11 +18,13 @@ import app.xolo.speech.Ears
 import app.xolo.speech.Speaker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -49,6 +51,8 @@ class RoutineKeeper(
         private set
     @Volatile private var profile = ""
     @Volatile private var notes: List<NotePiece> = emptyList()
+    /** The notes with their words worked out once (searching is then quick, even with many notes). */
+    @Volatile private var noteIndex: Pair<List<NotePiece>, List<Set<String>>> = emptyList<NotePiece>() to emptyList()
     private var seenChanges = -1
     private var routineAt = 0L
 
@@ -93,8 +97,11 @@ class RoutineKeeper(
     fun about(): String = listOf(profile, routine.describe(owner)).filter { it.isNotBlank() }.joinToString(" ")
 
     /** Imported notes that match what you just said (at most two short pieces). */
-    fun notesFor(text: String): List<String> =
-        NotesSearch.search(text, notes, { it.text }).map { "from your note '${it.title}': ${it.text.replace('\n', ' ')}" }
+    suspend fun notesFor(text: String): List<String> = withContext(Dispatchers.Default) {
+        val (pieces, words) = noteIndex
+        NotesSearch.search(text, pieces, { it.text }, wordSets = words)
+            .map { "from your note '${it.title}': ${it.text.replace('\n', ' ')}" }
+    }
 
     // ---- Called for every message, before the other skills ----
 
@@ -166,12 +173,12 @@ class RoutineKeeper(
             if (m in -10..20 && excitedDay != day && behaviors.express(Lines.expecting(), Emotion.EXCITED)) {
                 excitedDay = day
                 brain.faceEvent(FaceEvent.LOOK_AROUND)
-                XoloLog.i(TAG, "expecting $owner (usual start ${Patterns.clock(start)})")
+                XoloLog.i(TAG, "expecting the owner around the usual time")
             }
             // Very late: a bit worried (once).
             if (m in LATE_MINUTES..LATE_MINUTES + 180 && worriedDay != day && behaviors.express(Lines.worried(), Emotion.SAD)) {
                 worriedDay = day
-                XoloLog.i(TAG, "$owner is late today")
+                XoloLog.i(TAG, "owner is late today")
             }
         }
         // A long sitting without a break: time to stretch.
@@ -201,7 +208,12 @@ class RoutineKeeper(
         routine = Patterns.routine(events)
         lastArrivalDay = events.lastOrNull { it.kind == EventKind.ARRIVED }?.let { Patterns.dayOf(it.at) }
         profile = memory.getValue(PROFILE).orEmpty()
-        notes = memory.notes()
+        val fresh = memory.notes()
+        if (fresh.map { it.id } != noteIndex.first.map { it.id }) {
+            val words = withContext(Dispatchers.Default) { fresh.map { NotesSearch.words(it.text).toSet() } }
+            noteIndex = fresh to words
+        }
+        notes = fresh
     }
 
     /** "You're late today" when you finally arrive after Xolo got worried. */
@@ -283,7 +295,7 @@ class RoutineKeeper(
         memory.setValue(PROFILE, text)
         memory.setValue(PROFILE_UPDATED, System.currentTimeMillis().toString())
         profile = text
-        XoloLog.i(TAG, "about-$owner profile updated (${text.length} chars)")
+        XoloLog.i(TAG, "profile updated (${text.length} chars)")
     }
 
     private fun updateStatus() {

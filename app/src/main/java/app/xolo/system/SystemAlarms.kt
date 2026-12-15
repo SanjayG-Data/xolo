@@ -105,7 +105,10 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as XoloApp // starting the app also starts the skills
         when (intent.action) {
-            SystemAlarms.ACTION_STOP -> app.skills.dismissAlarm()
+            SystemAlarms.ACTION_STOP -> {
+                app.skills.dismissAlarm()
+                SystemAlarms.hideRinging(context) // also a leftover one from before Xolo was restarted
+            }
             else -> {
                 app.skills.checkNow()
                 // If Xolo isn't running in the background, a short service keeps it awake while it rings
@@ -119,6 +122,8 @@ class AlarmReceiver : BroadcastReceiver() {
 /** After the phone restarts or Xolo is updated: starting the app re-schedules the next alarm. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Only the system's own messages (other apps can't send these two).
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         XoloLog.i("Boot", "started after ${intent.action?.substringAfterLast('.')?.lowercase()}")
         (context.applicationContext as XoloApp).skills.checkNow()
     }

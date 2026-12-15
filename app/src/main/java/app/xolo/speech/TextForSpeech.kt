@@ -68,14 +68,20 @@ object TextForSpeech {
             val min = m.groupValues[2].toInt()
             if (h <= 24 && min < 60) time(h, min) else m.value.replace(":", " ")
         }
-        s = s.replace(ordinalRe) { ordinal(it.groupValues[1].toLong()) }
+        s = s.replace(ordinalRe) { m -> m.groupValues[1].takeIf { it.length <= 15 }?.toLongOrNull()?.let(::ordinal) ?: digits(m.groupValues[1]) }
         s = s.replace(decimalRe) { m ->
-            numberToWords(m.groupValues[1].toLong()) + " point " +
+            whole(m.groupValues[1]) + " point " +
                 m.groupValues[2].map { ones[it - '0'] }.joinToString(" ")
         }
-        s = s.replace(intRe) { numberToWords(it.value.toLong()) }
+        s = s.replace(intRe) { whole(it.value) }
         return s.replace(spaces, " ").trim()
     }
+
+    /** A whole number in words; a huge one (more than 15 digits) is read digit by digit instead of crashing. */
+    private fun whole(number: String): String =
+        number.takeIf { it.length <= 15 }?.toLongOrNull()?.let(::numberToWords) ?: digits(number)
+
+    private fun digits(number: String) = number.filter { it.isDigit() }.map { ones[it - '0'] }.joinToString(" ")
 }
 
 /**

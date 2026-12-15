@@ -190,6 +190,8 @@ class ChatController(
                 brain.react(parsed.emotion)
                 turns++
                 lastTurnAt = SystemClock.elapsedRealtime()
+                // Each turn re-sends what Xolo remembers: start fresh before the conversation gets too long.
+                llm.stats.value.contextTokens?.let { if (it > CONTEXT_BUDGET_TOKENS) needsNewConversation = true }
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
@@ -218,7 +220,8 @@ class ChatController(
      */
     private fun scheduleSummary() {
         summaryJob?.cancel()
-        val wait = if (turns >= MAX_TURNS) 0L else SUMMARY_AFTER_MS
+        // A full (or too long) conversation is summed up right away, before the next one replaces it.
+        val wait = if (turns >= MAX_TURNS || needsNewConversation) 0L else SUMMARY_AFTER_MS
         summaryJob = scope.launch {
             delay(wait)
             while (brain.hot) delay(60_000) // no extra work while the phone is hot
@@ -284,12 +287,22 @@ class ChatController(
         speaker.stop()
     }
 
+    /** Before the brain is reloaded: stop the reply, the summary and any side task, and wait for them. */
+    suspend fun stopAll() {
+        speaker.stop()
+        job?.cancelAndJoin()
+        summaryJob?.cancelAndJoin()
+        summaryJob = null
+    }
+
     private companion object {
         const val TAG = "Chat"
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
         const val MAX_REPLY_TOKENS = 200
         const val SHORT_REPLY_TOKENS = 100
+        /** Start a new conversation once it holds this many tokens (keeps well inside the model's limit). */
+        const val CONTEXT_BUDGET_TOKENS = 2_500
         const val HOT_REPLY = "I'm too hot to think right now. Let me cool down for a bit!"
         const val SUMMARY_AFTER_MS = 5 * 60_000L
     }

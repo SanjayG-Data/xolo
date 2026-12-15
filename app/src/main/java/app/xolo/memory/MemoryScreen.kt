@@ -87,12 +87,20 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
         scope.launch {
             var files = 0
             var failed = 0
+            var full = false
+            // All notes together stay under a limit, so searching them stays quick.
+            var total = runCatching { memory.notes().sumOf { it.text.length.toLong() } }.getOrDefault(0L)
             for (uri in uris) {
                 try {
-                    val (title, text) = withContext(Dispatchers.IO) { readNote(context, uri) }
-                    val pieces = NotesSearch.split(text)
+                    val (title, pieces) = withContext(Dispatchers.Default) {
+                        val (t, text) = readNote(context, uri)
+                        t to NotesSearch.split(text)
+                    }
                     if (pieces.isEmpty()) { failed++; continue }
+                    val size = pieces.sumOf { it.length.toLong() }
+                    if (total + size > MAX_ALL_NOTES_CHARS) { full = true; continue }
                     memory.addNote(title, pieces)
+                    total += size
                     files++
                 } catch (e: Throwable) {
                     XoloLog.w("Memory", "note import failed: ${e.javaClass.simpleName}")
@@ -100,7 +108,8 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
                 }
             }
             message = "Imported $files note${if (files != 1) "s" else ""}." +
-                if (failed > 0) " $failed file${if (failed != 1) "s" else ""} could not be read (text files only, up to 1 MB)." else ""
+                (if (failed > 0) " $failed file${if (failed != 1) "s" else ""} could not be read (text files only, up to 1 MB)." else "") +
+                (if (full) " Notes are full (about 3 MB of text in all): delete some notes first." else "")
         }
     }
 
@@ -284,3 +293,4 @@ private fun readNote(context: android.content.Context, uri: Uri): Pair<String, S
 }
 
 private const val MAX_NOTE_BYTES = 1024 * 1024
+private const val MAX_ALL_NOTES_CHARS = 3_000_000L
