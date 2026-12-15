@@ -250,8 +250,7 @@ Samsung phones block apps that don't come from an app store. Do this once:
 #### Download and install
 
 1. On the phone, open **Chrome** (or Samsung Internet) and go to
-   **github.com/SanjayG-Data/xolo/releases**. Make sure you are logged in to GitHub
-   (the repository is private).
+   **github.com/SanjayG-Data/xolo/releases**.
 2. The newest version is at the top. Under **Assets**, tap the file that ends in
    **`.apk`** (for example `xolo-0.1.5.apk`).
 3. When the download finishes, tap **Open** (or open it from the **Downloads**
