@@ -33,6 +33,7 @@ data class SeenFace(val x: Float, val y: Float, val size: Float, val at: Long)
 enum class EyesMode(val label: String) {
     OFF("off (switched off in the debug panel)"),
     NO_PERMISSION("not allowed to use the camera"),
+    PRIVACY("paused (privacy switch is on)"),
     RESTING("closed (Xolo is asleep, covered or face-down)"),
     STARTING("starting"),
     WATCHING("watching"),
@@ -62,12 +63,16 @@ class Eyesight(context: Context) {
     /** Frames actually analysed per second (for the debug panel). */
     val fps: StateFlow<Float> = _fps.asStateFlow()
 
+    /** Can the camera tell whether you are there (on, allowed, not paused for privacy)? */
+    fun canSee() = enabled && permitted && !privacy
+
     /** The user's switch in the debug panel. */
     var enabled: Boolean = prefs.getBoolean("camera_on", true)
         private set
 
     private var permitted = false
     private var wanted = true // false while sleeping at night / covered / face-down
+    private var privacy = false
     @Volatile private var frameGapMs = FAST_GAP_MS
     private var owner: LifecycleOwner? = null
     private var provider: ProcessCameraProvider? = null
@@ -115,6 +120,13 @@ class Eyesight(context: Context) {
         update()
     }
 
+    /** Privacy switch (Memory screen): no watching at all while on. */
+    fun setPrivacy(on: Boolean) {
+        if (on == privacy) return
+        privacy = on
+        update()
+    }
+
     /** The behaviors say whether looking makes sense right now. */
     fun setWanted(want: Boolean) {
         if (want == wanted) return
@@ -126,10 +138,11 @@ class Eyesight(context: Context) {
     fun setSlow(slow: Boolean) { frameGapMs = if (slow) SLOW_GAP_MS else FAST_GAP_MS }
 
     private fun update() {
-        val run = enabled && permitted && wanted && owner != null
+        val run = enabled && permitted && !privacy && wanted && owner != null
         when {
             !enabled -> _mode.value = EyesMode.OFF
             !permitted -> _mode.value = EyesMode.NO_PERMISSION
+            privacy -> _mode.value = EyesMode.PRIVACY
             !wanted -> _mode.value = EyesMode.RESTING
         }
         if (run && !bound) bind() else if (!run && bound) unbind()

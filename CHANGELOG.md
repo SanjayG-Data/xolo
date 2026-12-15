@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.1 (Phase 5b fixes): code review + QA
+- Privacy: a conversation with any turn while the privacy switch was on is never summarised;
+  "Forget everything" also drops a pending summary and pending reminders; a failed restore
+  no longer writes the backup into the debug log; empty or newer backups are refused, and a
+  bad row cancels the whole restore.
+- Alarms: "stop the timer" right after the wake phrase stops the ringing instead of deleting
+  the other timers; "cancel the alarm" asks which one when there are several ("the 7 o'clock
+  alarm", "the 5 minute timer", "the reminder about mom", or "all of them"); "set a timer
+  for 20 minutes to turn off the oven" sets a timer; "my alarm didn't go off" is just talk.
+- Times: "twenty past six", "ten to seven", "half seven", "half past 6 am", "quarter to 1",
+  "12 30" late at night, "tomorrow at 2" (= 14:00), "tomorrow" just after midnight, "good
+  night"/"good morning" no longer read as times of day, "two hours from now", "half a
+  minute", "a minute thirty", "a hundred".
+- Reminders: "set a reminder to …", "remember to … at 6", "remind me in 10 minutes to …"
+  (the label is kept); "remind me what …" is a question, not a reminder.
+- After "how long?" / "what time?", the answer alone ("five minutes", "seven") sets it.
+- Missed alarms (the app was closed): Xolo says sorry once it's awake, instead of nothing.
+- Games: "stone" counts as rock; "what's the score?"; the number you meant ("one more
+  guess, 64"); 20 questions only ends on a real "stop"/"I give up" and only wins on a
+  real guess; "I guess the number is 40" no longer restarts the game.
+- Facts: "okay remember that …", "remember, …", "don't forget that …", a lowercase "i";
+  "remember when we …" is not saved; "remember that … and set a timer …" does both;
+  facts are saved even before the brain has loaded.
+- Presence: a long pause (night, privacy) ends your stay when you were last seen.
+
+## 0.1 (Phase 5b): skills
+- Timers ("set a timer for 5 minutes"), alarms ("wake me up at 7"), reminders ("remind me
+  to call mom at 6 pm" / "in 20 minutes"); ask what's set, or cancel. When one is due,
+  Xolo plays a tune and says it, up to 4 times; tap or say the wake phrase to stop it.
+- Stopwatch: start, stop, "what's on the stopwatch".
+- Games: rock-paper-scissors, guess the number, 20 questions (the app keeps the score
+  and the secret, so Xolo can't cheat). Say "stop" to end a game.
+- "Go to sleep" / "good night": Xolo falls asleep (wake phrase or touch wakes it).
+- "How are you": answered from its mood and the phone's temperature and battery.
+- Skills work even before the brain has loaded (plain short answers).
+- Timers and alarms ring while Xolo is on screen; ringing in the background comes in Phase 6.
+- Fixes: Xolo no longer claims to see you when the camera is off, or to remember while
+  the privacy switch is on.
+
+## 0.1 (Phase 5a): memory
+- "Remember that …" saves a fact about you ("my sister is Priya" → "Sanjay's sister is
+  Priya"); Xolo sees its memory with every message.
+- Event log: when you come to the desk and leave (and how long you stayed), and a
+  one-line summary of each conversation (written by Xolo 5 minutes after you stop
+  talking). No pictures, sounds or full conversations are stored.
+- Memory screen (debug panel → Memory…): everything Xolo remembers, Delete for each item,
+  Forget everything, Back up… / Restore… to a file (to move Xolo to a new phone).
+- Privacy switch: camera off and nothing new remembered while it is on.
+- Memory survives app updates.
+
 ## 0.1 (Phase 4): the senses
 - Eyes follow your face (front camera, ~5 frames per second, nothing saved).
 - Sees you after 10 minutes away → happy eyes and a spoken greeting (at most every 30 min).

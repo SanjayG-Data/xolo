@@ -3,6 +3,9 @@ package app.xolo.brain
 import android.content.Context
 import android.os.SystemClock
 import app.xolo.debug.XoloLog
+import app.xolo.memory.EventKind
+import app.xolo.memory.Memory
+import app.xolo.memory.PresenceTracker
 import app.xolo.senses.BodySenses
 import app.xolo.senses.Eyesight
 import app.xolo.senses.MotionEvent
@@ -20,7 +23,7 @@ import java.time.LocalTime
 import kotlin.random.Random
 
 /** Why Xolo is asleep (decides what may wake it). */
-enum class SleepReason { NIGHT, BORED, COVERED, FACE_DOWN }
+enum class SleepReason { NIGHT, BORED, COVERED, FACE_DOWN, TOLD }
 
 /**
  * Phase 4: what Xolo does with its senses, without the language model (so it is instant).
@@ -40,7 +43,11 @@ class Behaviors(
     private val ears: Ears,
     private val eyes: Eyesight,
     private val body: BodySenses,
+    private val memory: Memory,
 ) {
+    /** Arrive / leave for the memory's event log (wall-clock times). */
+    private val presence = PresenceTracker()
+    private var wasWatching = false
     private val prefs = context.getSharedPreferences("xolo_senses", Context.MODE_PRIVATE)
 
     /** Short spoken words with reactions (Debug panel → Senses). */
@@ -78,6 +85,7 @@ class Behaviors(
         scope.launch { eyes.face.collect { onFace(it) } }
         scope.launch { body.covered.collect { onCovered(it) } }
         scope.launch { brain.state.collect { updateEyes() } }
+        scope.launch { memory.privacy.collect { eyes.setPrivacy(it) } }
         scope.launch {
             while (true) {
                 delay(TICK_MS)
@@ -99,10 +107,20 @@ class Behaviors(
         return NightSchedule.isNight(t.hour * 60 + t.minute, nightStart, nightEnd)
     }
 
+    /** "Go to sleep": sleeps until the wake phrase or a touch (your face doesn't wake it). */
+    fun sleepNow() = goToSleep(SleepReason.TOLD)
+
+    /** Something important (an alarm) needs Xolo awake. */
+    fun wakeFor(why: String) = wakeUp(why)
+
+    /** Checked first on every tap; returns true if it used the tap (e.g. to stop a ringing alarm). */
+    var onTapFirst: () -> Boolean = { false }
+
     // ---- Touch (called by the screen) ----
 
     /** A single tap on the face. */
     fun onTap() {
+        if (onTapFirst()) return
         val s = brain.state.value.state
         when (s) {
             PetState.SLEEPING -> { wakeUp("touch"); say(Lines.wokenByTouch()) }
@@ -208,8 +226,15 @@ class Behaviors(
 
     // ---- Eyes ----
 
+    /** Minutes since the camera last saw you (0 = here now), or null if the camera can't tell. */
+    fun minutesSinceSeen(): Int? =
+        if (eyes.canSee()) presence.minutesSinceSeen(System.currentTimeMillis()) else null
+
     private fun onFace(face: SeenFace?) {
         if (face == null) return
+        (presence.seen(System.currentTimeMillis()) as? PresenceTracker.Change.Arrived)?.let { a ->
+            scope.launch { memory.logEvent(EventKind.ARRIVED, a.awayMinutes?.let { "after $it min away" } ?: "", at = a.at) }
+        }
         val now = now()
         val away = now - lastFaceAt
         lastFaceAt = now
@@ -227,7 +252,8 @@ class Behaviors(
         val s = brain.state.value.state
         if (s == PetState.LISTENING || s == PetState.THINKING || s == PetState.SPEAKING || chat.ui.value.busy) return
         if (s == PetState.SLEEPING) {
-            if (reason() == SleepReason.COVERED || reason() == SleepReason.FACE_DOWN) return
+            val r = reason()
+            if (r == SleepReason.COVERED || r == SleepReason.FACE_DOWN || r == SleepReason.TOLD) return
             wakeUp("saw you")
         }
         lastGreetAt = now
@@ -255,6 +281,14 @@ class Behaviors(
         if (faceVisible && now - lastFaceAt > FACE_GONE_MS) {
             faceVisible = false
             XoloLog.i(TAG, "face gone")
+        }
+        // "Left" only counts while the camera is really watching (not while it's off for privacy or sleep).
+        val watching = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING
+        val resumed = if (watching && !wasWatching) presence.resume(System.currentTimeMillis()) else null
+        wasWatching = watching
+        if (watching) ((resumed ?: presence.tick(System.currentTimeMillis())) as? PresenceTracker.Change.Left)?.let { l ->
+            XoloLog.i(TAG, "you left (stayed ${l.minutes} min)")
+            scope.launch { memory.logEvent(EventKind.LEFT, "stayed ${l.minutes} min", minutes = l.minutes, at = l.at) }
         }
         val night = isNight()
         if (night != wasNight) {

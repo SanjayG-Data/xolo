@@ -4,6 +4,10 @@ import android.os.SystemClock
 import app.xolo.debug.XoloLog
 import app.xolo.llm.LanguageModel
 import app.xolo.llm.LlmStatus
+import app.xolo.memory.EventKind
+import app.xolo.memory.FactText
+import app.xolo.memory.Memory
+import app.xolo.skills.SkillOutcome
 import app.xolo.speech.SentenceSplitter
 import app.xolo.speech.Speaker
 import app.xolo.speech.Utterance
@@ -11,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,7 +46,13 @@ class ChatController(
     private val llm: LanguageModel,
     private val prompts: PromptBuilder,
     private val speaker: Speaker,
+    private val memory: Memory,
 ) {
+    /** Builds what Xolo remembers for each message (set up by XoloApp). */
+    var memoryContext: suspend () -> MemoryContext = { MemoryContext() }
+    /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
+    var skills: suspend (String) -> SkillOutcome? = { null }
+    private var summaryJob: Job? = null
     private val _ui = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = _ui.asStateFlow()
 
@@ -54,6 +65,8 @@ class ChatController(
     private var job: Job? = null
     private var turns = 0
     private var lastTurnAt = 0L
+    /** A turn of this conversation happened while the privacy switch was on: never summarise it. */
+    private var hadPrivateTurn = false
     @Volatile private var needsNewConversation = true
 
     /** Forget the short-term conversation (e.g. after the personality was edited). */
@@ -61,17 +74,45 @@ class ChatController(
         needsNewConversation = true
     }
 
+    /** "Forget everything" / restore: drop the conversation and any summary that was about to be saved. */
+    fun forget() {
+        summaryJob?.cancel()
+        summaryJob = null
+        turns = 0
+        hadPrivateTurn = false
+        needsNewConversation = true
+    }
+
     fun send(text: String, heard: Utterance? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         if (llm.status.value !is LlmStatus.Ready) {
-            _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
-            brain.react(Emotion.SAD, 3_000)
+            // Skills still work without the brain (said in plain words).
+            job = scope.launch {
+                val found = FactText.find(clean)
+                val outcome = if (found != null) {
+                    // Facts are saved by the app, so they work without the brain too.
+                    val saved = runCatching { memory.addFact(found.text) }.getOrDefault(false)
+                    SkillOutcome("", if (saved) "Okay, I'll remember that." else "My privacy switch is on, so I can't save that.")
+                } else runCatching { skills(clean) }.getOrNull()
+                if (outcome == null) {
+                    _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
+                    brain.react(Emotion.SAD, 3_000)
+                    return@launch
+                }
+                _ui.value = ChatUi(busy = true, userText = clean, reply = outcome.plain)
+                if (speaker.isReady()) { speaker.say(outcome.plain); speaker.finish() }
+                _ui.update { it.copy(busy = false) }
+                brain.calm()
+                outcome.after?.invoke()
+            }
             return
         }
         val previous = job
+        val summary = summaryJob
         job = scope.launch {
             previous?.cancelAndJoin() // let an older reply finish stopping first
+            summary?.cancelAndJoin()
             _ui.value = ChatUi(busy = true, userText = clean)
             brain.thinking()
             val raw = StringBuilder()
@@ -91,9 +132,28 @@ class ChatController(
                     llm.newConversation(prompts.systemPrompt(), MAX_REPLY_TOKENS)
                     needsNewConversation = false
                     turns = 0
+                    hadPrivateTurn = false
                 }
+                if (memory.privacy.value) hadPrivateTurn = true
                 XoloLog.v(TAG) { "user: $clean" }
-                llm.generate(prompts.userTurn(clean, brain.state.value, spoken = heard != null)).collect { piece ->
+                // "Remember that ..." is saved by the app itself (the model never changes).
+                val found = FactText.find(clean)
+                val fact = found?.text
+                val saved = fact?.takeIf { memory.addFact(it) }
+                if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
+                else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
+                val context = runCatching { memoryContext() }.getOrElse {
+                    XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
+                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
+                // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
+                val skillText = if (found == null) clean else "${clean.substring(0, found.start).trim()} ${found.rest}".trim()
+                val outcome = if (skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
+                    XoloLog.e(TAG, "skill failed", it); null
+                }
+                if (outcome != null) XoloLog.v(TAG) { "skill note: ${outcome.note}" }
+                llm.generate(
+                    prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context, skillNote = outcome?.note),
+                ).collect { piece ->
                     if (raw.isEmpty() && piece.isNotEmpty()) {
                         _latency.update { it.copy(firstTokenMs = SystemClock.elapsedRealtime() - start) }
                     }
@@ -122,7 +182,9 @@ class ChatController(
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
-                if (heard != null && speak) onVoiceTurnDone()
+                outcome?.after?.invoke()
+                if (heard != null && speak && outcome?.endsConversation != true) onVoiceTurnDone()
+                scheduleSummary()
             } catch (e: CancellationException) {
                 llm.cancel()
                 speaker.stop()
@@ -139,6 +201,42 @@ class ChatController(
         }
     }
 
+    /**
+     * A while after the last message (or when the conversation is full), Xolo writes a one-line
+     * summary of it into its memory. Full conversations are never stored.
+     */
+    private fun scheduleSummary() {
+        summaryJob?.cancel()
+        val wait = if (turns >= MAX_TURNS) 0L else SUMMARY_AFTER_MS
+        summaryJob = scope.launch {
+            delay(wait)
+            if (turns == 0 || hadPrivateTurn || memory.privacy.value) return@launch
+            val owner = PetProfile.OWNER_NAME
+            val text = StringBuilder()
+            try {
+                llm.generate(
+                    "(Note from your memory, not from $owner, not spoken: in one short line of at most 15 words " +
+                        "and without an emotion tag, write what you and $owner talked about in this conversation, " +
+                        "in the third person, like: $owner asked about the time and an exam on Friday.)",
+                ).collect { text.append(it) }
+            } catch (e: CancellationException) {
+                llm.cancel()
+                needsNewConversation = true // the half-written note is in the conversation now
+                throw e
+            } catch (e: Throwable) {
+                XoloLog.w(TAG, "summary failed: ${e.message}")
+            }
+            val line = EmotionTag.parse(text.toString()).text.trim().lines().firstOrNull()?.trim()?.take(160).orEmpty()
+            if (line.isNotEmpty()) {
+                memory.logEvent(EventKind.CHAT, line, minutes = turns)
+                XoloLog.i(TAG, "conversation summary saved (${turns} turns)")
+                XoloLog.v(TAG) { "summary: $line" }
+            }
+            needsNewConversation = true
+            turns = 0
+        }
+    }
+
     /** Stop the current reply (e.g. a tap on the face while speaking). */
     fun stop() {
         job?.cancel()
@@ -150,5 +248,6 @@ class ChatController(
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
         const val MAX_REPLY_TOKENS = 200
+        const val SUMMARY_AFTER_MS = 5 * 60_000L
     }
 }

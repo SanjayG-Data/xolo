@@ -12,9 +12,27 @@ object PetProfile {
     const val OWNER_NAME = "Sanjay"
 }
 
+/** What Xolo remembers, added to every message (kept short: it costs context). */
+data class MemoryContext(
+    /** 0 = you are here now; null = unknown (camera off or never seen). */
+    val minutesSinceSeen: Int? = null,
+    /** The "about you" profile (Phase 5c); empty until then. */
+    val about: String = "",
+    /** Things you asked Xolo to remember, newest first. */
+    val facts: List<String> = emptyList(),
+    /** One-line summaries of the last few conversations, newest first. */
+    val recentChats: List<String> = emptyList(),
+    /** A fact saved just now from this very message. */
+    val justSaved: String? = null,
+    /** You asked to remember something, but the privacy switch is on, so nothing was saved. */
+    val couldNotSave: Boolean = false,
+    /** Is the camera watching right now (on, allowed, not paused)? */
+    val cameraOn: Boolean = true,
+)
+
 /**
  * Builds what the model sees: the editable system prompt (personality) plus a short
- * context line with every message (time, mood, and later: what Xolo remembers).
+ * context line with every message (time, mood, and what Xolo remembers).
  */
 class PromptBuilder(context: Context) {
     private val appContext = context.applicationContext
@@ -43,15 +61,41 @@ class PromptBuilder(context: Context) {
         text: String,
         snapshot: PetSnapshot,
         spoken: Boolean = false,
+        memory: MemoryContext = MemoryContext(),
+        /** What a skill just did (timer set, game move...), for the reply. */
+        skillNote: String? = null,
         now: LocalDateTime = LocalDateTime.now(),
     ): String {
         val owner = PetProfile.OWNER_NAME
         val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH))
-        return "(Your clock: $date, ${timeOfDay(now.hour)}. " +
-            "Minutes since you last saw $owner: unknown. " +
-            "Your current mood: ${snapshot.emotion.tag}. " +
-            "About $owner: nothing learned yet.)\n" +
-            "$owner says${if (spoken) " (by voice)" else ""}: $text"
+        val seen = when (val m = memory.minutesSinceSeen) {
+            null -> "unknown"
+            0 -> "$owner is in front of you now"
+            else -> "$m"
+        }.let { if (memory.cameraOn) it else "unknown (your camera is off right now, so you can't see $owner)" }
+        return buildString {
+            append("(Your clock: $date, ${timeOfDay(now.hour)}. ")
+            append("Minutes since you last saw $owner: $seen. ")
+            append("Your current mood: ${snapshot.emotion.tag}. ")
+            append("About $owner: ${memory.about.ifBlank { "nothing learned yet" }}.")
+            if (memory.facts.isNotEmpty()) {
+                append(" Things $owner asked you to remember: ")
+                append(memory.facts.joinToString("; "))
+                append(".")
+            }
+            if (memory.recentChats.isNotEmpty()) {
+                append(" Earlier conversations: ")
+                append(memory.recentChats.joinToString("; "))
+                append(".")
+            }
+            memory.justSaved?.let { append(" You just saved this to your memory: '$it'. Say you will remember it.") }
+            if (memory.couldNotSave) {
+                append(" $owner asked you to remember something, but your privacy switch is on, so you could NOT save it. Say so.")
+            }
+            append(")\n")
+            skillNote?.let { append(it).append("\n") }
+            append("$owner says${if (spoken) " (by voice)" else ""}: $text")
+        }
     }
 
     companion object {
