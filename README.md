@@ -59,15 +59,9 @@ and the build checks for that on every change.
 
 ## ⚙️ How it works
 
-```mermaid
-flowchart TD
-    Q["🗣️ “Hi Nova, set a timer for 5 minutes”"] --> E["👂 Ears<br/>voice detection → wake phrase → speech-to-text"]
-    E --> C["🧮 Plain code<br/>timers, alarms, games, facts, habits, reactions<br/>exact and instant"]
-    E --> AI["🧠 On-device AI model (Gemma 4 E2B)<br/>words the reply in Xolo's voice"]
-    C -- "📝 note: “you set a 5-minute timer”" --> AI
-    M[("💾 Memory on the phone<br/>facts, events, diary, “about you”, notes")] <--> AI
-    AI --> O["🔊 Voice + 👀 emotion on the face<br/>🤖 + head movement on the stand"]
-```
+<p align="center">
+  <img src="docs/images/xolo-how-it-works.svg" alt="How Xolo works: you say 'Hi Nova, set a timer for 5 minutes'; the ears detect the voice, the wake phrase and turn speech into text; plain code sets the timer exactly and sends a short note to the on-device AI (Gemma 4 E2B), which also reads memory on the phone and words the reply; the reply is spoken with an emotion on the face, plus head movement on the robot stand." width="100%">
+</p>
 
 💡 **The AI only does the talking. Plain code does everything that must be exact.**
 A language model is good at sounding friendly, but bad at keeping score or doing time
