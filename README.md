@@ -1,4 +1,16 @@
-# Xolo: an offline AI desk pet that lives on a phone
+<p align="center">
+  <img src="docs/images/xolo-banner.svg" alt="Xolo: an offline AI desk pet that lives on a phone" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Android 12+" src="https://img.shields.io/badge/Android-12%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
+  <img alt="On-device AI: Gemma 4" src="https://img.shields.io/badge/On--device%20AI-Gemma%204-4FE3F0?style=flat-square">
+  <img alt="Internet: none" src="https://img.shields.io/badge/Internet-none-111827?style=flat-square">
+  <img alt="Body: ESP32" src="https://img.shields.io/badge/Body-ESP32-E7352C?style=flat-square&logo=espressif&logoColor=white">
+</p>
+
+# 🐾 Xolo: an offline AI desk pet that lives on a phone
 
 Xolo turns a phone into a little robot pet for your desk. It has big animated eyes and
 looks at you when you sit down. It wakes up when you call it, talks back in its own voice,
@@ -7,13 +19,22 @@ usually arrive, nudges you to stretch, and tells you to go to bed when you work 
 it can get a body: a small motorised stand that turns to look at you and nods or shakes
 its head.
 
-**Everything runs on the phone.** The AI model, the speech recognition, the voice and the
+🔒 **Everything runs on the phone.** The AI model, the speech recognition, the voice and the
 memory are all on the device. The app doesn't even have permission to use the internet,
 and the build checks for that on every change.
 
 ---
 
-## What Xolo can do
+## 🎭 Its moods
+
+<p align="center">
+  <img src="docs/images/xolo-moods.svg" alt="Xolo's eyes in ten moods: happy, in love, curious, surprised, thinking, sad, annoyed, dizzy, too hot and asleep" width="100%">
+</p>
+<p align="center"><sub>Twelve emotions in all, drawn here with the same shapes and colours as the app's face code.</sub></p>
+
+---
+
+## ✨ What Xolo can do
 
 | | |
 |---|---|
@@ -36,73 +57,65 @@ and the build checks for that on every change.
 
 ---
 
-## How it works
+## ⚙️ How it works
 
-```
- "Hi Nova, set a timer for 5 minutes"
-        │
-        ▼
- Microphone ─► voice detection ─► wake phrase ─► speech-to-text
-                                                     │
-                       ┌─────────────────────────────┴─────────────────────┐
-                       ▼                                                   ▼
-          Plain code: timers, alarms, games,              On-device AI model (Gemma 4 E2B)
-          facts, habits, reactions (exact, instant)       words the reply in Xolo's voice
-                       │                                                   ▲
-                       └──────── notes: "you set a 5-minute timer" ────────┘
-                                                     │               ▲
-                                                     ▼               │
-                      Voice + emotion on the face         Memory on the phone: facts, events,
-                      (+ head movement on the stand)      diary, "about you" profile, notes
+```mermaid
+flowchart TD
+    Q["🗣️ “Hi Nova, set a timer for 5 minutes”"] --> E["👂 Ears<br/>voice detection → wake phrase → speech-to-text"]
+    E --> C["🧮 Plain code<br/>timers, alarms, games, facts, habits, reactions<br/>exact and instant"]
+    E --> AI["🧠 On-device AI model (Gemma 4 E2B)<br/>words the reply in Xolo's voice"]
+    C -- "📝 note: “you set a 5-minute timer”" --> AI
+    M[("💾 Memory on the phone<br/>facts, events, diary, “about you”, notes")] <--> AI
+    AI --> O["🔊 Voice + 👀 emotion on the face<br/>🤖 + head movement on the stand"]
 ```
 
-**The AI only does the talking. Plain code does everything that must be exact.**
+💡 **The AI only does the talking. Plain code does everything that must be exact.**
 A language model is good at sounding friendly, but bad at keeping score or doing time
 maths. So the app itself keeps the alarm times, the game secrets, the facts and your
 habits, and hands the model a short note ("you set a timer for 7:05, confirm it"). The
 model can't cheat at 20 questions, and it can't claim it set an alarm that doesn't exist.
 
-**The model never changes.** Xolo "learns" by saving facts, events and diaries in a small
+🧊 **The model never changes.** Xolo "learns" by saving facts, events and diaries in a small
 database on the phone, and showing the relevant ones to the model with each message.
 Your habits are spotted by ordinary code from the event log, not by the AI.
 
 ---
 
-## The seven phases
+## 🗺️ The seven phases
 
 Xolo is built in seven phases. Each one ends with a checklist tested on the real phone,
 and the next starts only after the debug logs from that test have been reviewed.
 
-### Phase 0: Research and pipeline
+### 🔬 Phase 0: Research and pipeline
 * Checked current versions and APIs of every library and model against official sources.
 * Automatic builds: every change is built in the cloud and becomes a signed, installable app.
 * A tiny "two eyes" app proved that build → download → install works on the phone.
 
-### Phase 1: Face
+### 👀 Phase 1: Face
 * Animated eyes with 12 emotions (happy, sad, curious, sleepy, annoyed, love, dizzy and
   more), smooth transitions, blinking and looking around.
 * Screen burn-in protection: a pure black background, eyes that always drift a little,
   no fixed buttons, and a dimmed screen while sleeping.
 * A hidden debug panel (triple-tap the top-left corner) with every emotion and live stats.
 
-### Phase 2: Brain
+### 🧠 Phase 2: Brain
 * Gemma 4 E2B runs on the phone's GPU through Google's LiteRT-LM.
 * Every reply starts with an emotion tag, which drives the face.
 * An editable personality: Xolo is curious, a little cheeky and kind. It says so when it
   can't know something (no internet, no news), and never pretends it did something it can't.
 
-### Phase 3: Voice
+### 🗣️ Phase 3: Voice
 * The full loop: wake phrase → speech-to-text → AI → spoken reply.
 * Replies are spoken sentence by sentence, while the rest is still being written.
 * It ignores the microphone while it talks, so it never answers itself. A tap stops it talking.
 * A second, more careful listen catches a quiet "Hi Nova" from across the room.
 
-### Phase 4: Senses
+### 🖐️ Phase 4: Senses
 * Face tracking and greetings, touch (tap, many taps, stroking), and motion (shaken, picked up).
 * Moods over time: bored → sleepy → asleep when you're away, and a night schedule.
 * Naps when placed face down, covered (proximity sensor) or left in a dark room (light sensor).
 
-### Phase 5: Memory, skills, routine and notes
+### 📔 Phase 5: Memory, skills, routine and notes
 * Facts, an arrive/leave log, one-line chat summaries, the Memory screen, the privacy
   switch, forget everything, backup and restore.
 * Skills: timers, alarms, reminders, stopwatch, games, sleep on command, "how are you".
@@ -114,7 +127,7 @@ and the next starts only after the debug logs from that test have been reviewed.
   stretch nudges, go-to-bed nudges, asking about past topics, and "tell me about my week".
 * Imported notes with a simple, light search.
 
-### Phase 6: Hardening and sharing
+### 🛡️ Phase 6: Hardening and sharing
 * A foreground service, so ears, eyes and alarms keep working in the background and with
   the screen off.
 * Phone health: lighter work when warm, and an "overheated" face and a paused brain when hot.
@@ -127,7 +140,7 @@ and the next starts only after the debug logs from that test have been reviewed.
 * An About screen with the license of every model and library.
 * A 24-hour soak test and a complete beginner-friendly guide.
 
-### Phase 7: A robot body (optional)
+### 🤖 Phase 7: A robot body (optional)
 * ESP32 firmware over Bluetooth Low Energy, driving a pan-tilt stand with two small servos
   (SG90 / MG90S).
 * Smooth movement, turning to look at your face, and nod or shake gestures that follow the
@@ -137,7 +150,7 @@ and the next starts only after the debug logs from that test have been reviewed.
 
 ---
 
-## Measured on a Galaxy S23
+## ⚡ Measured on a Galaxy S23
 
 | | |
 |---|---|
@@ -146,7 +159,7 @@ and the next starts only after the debug logs from that test have been reviewed.
 | AI reply speed (on the phone's GPU) | about 30 tokens per second |
 | Memory used by the app (AI model loaded) | about 2.4 GB |
 
-## Built with
+## 🧰 Built with
 
 | Part | What it uses |
 |---|---|
@@ -161,7 +174,7 @@ and the next starts only after the debug logs from that test have been reviewed.
 
 ---
 
-## Privacy by design
+## 🔒 Privacy by design
 
 * **No internet permission.** It is removed from the app at build time, and the build fails
   if the finished app asks for it.
@@ -176,21 +189,24 @@ and the next starts only after the debug logs from that test have been reviewed.
 
 ---
 
-## How it was built
+## 🛠️ How it was built
 
 Xolo is built with **Claude Code** (Anthropic's AI coding agent), one phase at a time.
 
 * **Tested on the real phone:** nothing counts as working until it has worked on the S23,
   confirmed with the debug logs.
 * **Every change is built and tested in the cloud,** and becomes an installable release.
-* **AI reviewers:** one AI agent reviewed the code and another acted as QA. Together they found 16 code problems and 34 everyday
-  phrasings Xolo misunderstood (like "wake me at twenty past six"). All were fixed, and
-  QA's 98 test phrases now run on every build.
+* **AI reviewers, twice:** in each round one AI agent reviewed the code and another acted
+  as a tester. The first round found 16 code problems and 34 everyday phrasings Xolo
+  misunderstood (like "wake me at twenty past six"). The second, a production review,
+  checked stability, privacy and battery use, and tried 478 everyday phrases ("no wait,
+  make it 10 minutes", "snooze", "cancel the last alarm"). Everything found was fixed, and
+  all 478 phrases now run on every build.
 * **Library facts come from official sources,** never from memory.
 
 ---
 
-## Setting up Xolo
+## 🚀 Setting up Xolo
 
 **Importing the brain:** download one brain file in Chrome on the phone (the setup page
 says which one suits your phone), then open the debug panel → **Brain models…** →
@@ -291,7 +307,7 @@ To switch it off: debug panel → **Phone** → *Keep listening and watching whe
 then pick **Xolo** in Android's list and tap **Set as default**. To undo it, switch it off
 and pick **One UI Home** again.
 
-### Troubleshooting
+### 🩺 Troubleshooting
 
 | Problem | Try this |
 |---|---|
@@ -309,7 +325,7 @@ The full 24-hour test is in [docs/SOAK_TEST.md](docs/SOAK_TEST.md).
 
 ---
 
-## For the curious
+## 📚 For the curious
 
 * [ARCHITECTURE.md](ARCHITECTURE.md): how the app is built
 * [docs/RESEARCH.md](docs/RESEARCH.md): libraries, models, sizes and licenses
