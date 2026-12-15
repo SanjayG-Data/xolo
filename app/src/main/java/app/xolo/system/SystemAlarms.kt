@@ -96,7 +96,8 @@ object SystemAlarms {
     }
 
     fun canNotify(context: Context) =
-        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+        (android.os.Build.VERSION.SDK_INT < 33 || // no notification permission before Android 13
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 }
 

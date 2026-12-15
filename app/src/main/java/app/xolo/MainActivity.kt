@@ -3,7 +3,13 @@ package app.xolo
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -92,7 +98,21 @@ class MainActivity : ComponentActivity() {
     val permissionsChanged = mutableIntStateOf(0)
 
     /** Asks Android for these permissions (those already given are skipped). */
-    fun ask(permissions: List<String>) = askPermissions(permissions.filterNot(::granted))
+    fun ask(permissions: List<String>) {
+        val missing = permissions.filterNot(::granted)
+        if (missing.isEmpty()) return
+        val asked = getSharedPreferences("xolo_permissions", MODE_PRIVATE)
+        // Refused twice: Android won't ask again, so open Xolo's page in Android's settings instead.
+        if (missing.all { asked.getBoolean(it, false) && !shouldShowRequestPermissionRationale(it) }) {
+            Toast.makeText(this, "Tap Permissions, then allow it for Xolo.", Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+            return
+        }
+        asked.edit().apply { missing.forEach { putBoolean(it, true) } }.apply()
+        askPermissions(missing)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,7 +213,12 @@ class MainActivity : ComponentActivity() {
                         },
                     )
 
-                    StartupVersionLabel(Modifier.align(Alignment.BottomCenter))
+                    StartupVersionLabel(
+                        Modifier.align(Alignment.BottomCenter),
+                        // Without a brain or ears Xolo can't talk or listen: say where to set it up.
+                        hint = if (app.models.active() == null || !app.ears.modelsInstalled())
+                            "Triple-tap the top-left corner to finish setting me up" else null,
+                    )
 
                     crashText?.let { text ->
                         AlertDialog(
@@ -268,7 +293,11 @@ class MainActivity : ComponentActivity() {
         (application as XoloApp).eyes.setDisplayRotation(display?.rotation ?: 0)
     }
 
-    fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    fun granted(permission: String) =
+        // Before Android 13 there is no notification question: notifications are allowed unless switched off.
+        if (permission == Manifest.permission.POST_NOTIFICATIONS && Build.VERSION.SDK_INT < 33) {
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+        } else checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun updatePermissions() {
         val app = application as XoloApp
@@ -281,17 +310,17 @@ class MainActivity : ComponentActivity() {
 
     /** Asks for permission to show notifications (the ringing alarm and "Xolo is awake"). */
     fun askNotificationPermission() {
-        if (!granted(Manifest.permission.POST_NOTIFICATIONS)) askPermissions(listOf(Manifest.permission.POST_NOTIFICATIONS))
+        ask(listOf(Manifest.permission.POST_NOTIFICATIONS))
     }
 
     /** Asks for the microphone (used by the debug overlay when the ears are switched on). */
     fun askMicPermission() {
-        if (!granted(Manifest.permission.RECORD_AUDIO)) askPermissions(listOf(Manifest.permission.RECORD_AUDIO))
+        ask(listOf(Manifest.permission.RECORD_AUDIO))
     }
 
     /** Asks for the camera (used by the debug overlay when the eyes are switched on). */
     fun askCameraPermission() {
-        if (!granted(Manifest.permission.CAMERA)) askPermissions(listOf(Manifest.permission.CAMERA))
+        ask(listOf(Manifest.permission.CAMERA))
     }
 
     override fun onResume() {
@@ -347,11 +376,14 @@ private fun FaceArea(snap: PetSnapshot, app: XoloApp, modifier: Modifier) {
 
 /** Shows the version for 5 seconds after start, then hides it (no static UI = no burn-in). */
 @Composable
-private fun StartupVersionLabel(modifier: Modifier) {
+private fun StartupVersionLabel(modifier: Modifier, hint: String? = null) {
     var show by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(5_000); show = false }
+    LaunchedEffect(Unit) { delay(if (hint != null) 15_000 else 5_000); show = false }
     AnimatedVisibility(visible = show, exit = fadeOut(), modifier = modifier.padding(24.dp)) {
-        Text("Xolo ${BuildConfig.VERSION_NAME}", color = Color(0xFF606060), fontSize = 14.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (hint != null) Text(hint, color = Color(0xFF9AA0A6), fontSize = 16.sp)
+            Text("Xolo ${BuildConfig.VERSION_NAME}", color = Color(0xFF606060), fontSize = 14.sp)
+        }
     }
 }
 

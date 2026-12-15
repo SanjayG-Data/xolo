@@ -81,7 +81,9 @@ object Patterns {
 
     /** Groups the log into days. */
     fun days(events: List<MemoryEvent>, zone: ZoneId = ZoneId.systemDefault()): List<DayAtDesk> =
-        events.groupBy { dayOf(it.at, zone) }.toSortedMap().map { (day, list) ->
+        // A sitting counts for the day it started (arrive 02:00, leave 05:00 belongs to the night before).
+        events.groupBy { e -> dayOf(if (e.kind == EventKind.LEFT && e.minutes != null) e.at - e.minutes * 60_000L else e.at, zone) }
+            .toSortedMap().map { (day, list) ->
             val arrived = list.filter { it.kind == EventKind.ARRIVED }.minByOrNull { it.at }
             val lefts = list.filter { it.kind == EventKind.LEFT }
             val last = lefts.maxByOrNull { it.at }
@@ -163,7 +165,8 @@ object Patterns {
 
     private val weekQuestion = Regex(
         """\b(?:tell me about|how was|how's|what about|summar\w*|recap|review)\b.{0,20}\b(?:my|this|the|last) week\b""" +
-            """|\bmy week\b.{0,15}\b(?:like|go|been)\b""",
+            """|\bmy week\b.{0,15}\b(?:like|go|been)\b""" +
+            """|\bwhat (?:did|have) i (?:do|done|been doing)\b.{0,15}\b(?:this|last|the) week\b|\bhow much (?:did i|have i) (?:work|worked|sit|sat)\b.{0,15}\bweek\b""",
         RegexOption.IGNORE_CASE,
     )
 

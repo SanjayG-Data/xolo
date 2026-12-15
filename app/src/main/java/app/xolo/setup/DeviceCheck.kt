@@ -41,7 +41,7 @@ object DeviceCheck {
             else -> DeviceAdvice(
                 Fit.TOO_WEAK, "qwen3-1.7b", "Qwen3 1.7B",
                 "This phone has only $gb of memory ($chipText). That is probably too little for an AI brain on the phone. " +
-                    "The face, timers and games still work.",
+                    "The face, timers, alarms and reminders still work without it.",
             )
         }
     }

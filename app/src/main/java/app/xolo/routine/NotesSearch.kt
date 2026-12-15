@@ -23,7 +23,8 @@ object NotesSearch {
                 // A very long paragraph: cut at sentence ends, else hard.
                 var rest = p
                 while (rest.length > max) {
-                    val cut = rest.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'), max).takeIf { it > max / 3 } ?: max
+                    var cut = rest.lastIndexOfAny(charArrayOf('.', '!', '?', '\n'), max - 1).takeIf { it > max / 3 } ?: (max - 1)
+                    if (Character.isHighSurrogate(rest[cut])) cut-- // never cut an emoji in half
                     out += rest.substring(0, cut + 1).trim()
                     rest = rest.substring(cut + 1).trim()
                 }

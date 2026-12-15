@@ -41,7 +41,7 @@ Model files (all **Apache-2.0** and **not gated**, so no Hugging Face login need
 |---|---|---|---|
 | **Default: Gemma 4 E2B** | `gemma-4-E2B-it.litertlm` | 2.59 GB | https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm |
 | Smart / slower: Gemma 4 E4B | `gemma-4-E4B-it.litertlm` | 3.66 GB | https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm |
-| Small / fast: Qwen3 1.7B | `Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm` | 0.98 GB | https://huggingface.co/litert-community/Qwen3-1.7B |
+| Small / fast: Qwen3 1.7B | `Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm` | 0.98 GB | https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm |
 
 Do NOT use the `...-gpu.litertlm` file in the Gemma repo: that one is for web browsers.
 

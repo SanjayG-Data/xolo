@@ -49,7 +49,10 @@ class Memory(context: Context) {
     suspend fun addFact(text: String, source: String = "told"): Boolean {
         if (_privacy.value || text.isBlank()) return false
         io {
-            insert("facts", ContentValues().apply {
+            // The same fact twice: keep one (it would only take up room in every message).
+            val dup = helper.readableDatabase.rawQuery("SELECT 1 FROM facts WHERE lower(text) = lower(?) LIMIT 1", arrayOf(text.trim()))
+                .use { it.moveToFirst() }
+            if (!dup) insert("facts", ContentValues().apply {
                 put("at", System.currentTimeMillis()); put("text", text.trim()); put("source", source)
             })
         }

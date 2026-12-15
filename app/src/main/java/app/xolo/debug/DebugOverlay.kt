@@ -409,7 +409,7 @@ fun DebugOverlay(
                     shareText(context, "Xolo debug log", text)
                 }
             }) { Text("Share debug log") }
-            OutlinedButton(onClick = { testCrash() }) { Text("Test crash") }
+            if (verbose) OutlinedButton(onClick = { testCrash() }) { Text("Test crash") } // for testing only
         }
         Spacer(Modifier.height(24.dp))
     }

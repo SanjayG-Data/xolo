@@ -60,7 +60,8 @@ object Habits {
         RegexOption.IGNORE_CASE,
     )
     private val no = Regex(
-        """^\W*(?:(?:um+|uh+|oh|well|hmm+)[,\s]+)*(?:no|nope|nah|not really|wrong|not quite|that's not|that is not|i don't|not usually|never)\b""",
+        """^\W*(?:(?:um+|uh+|oh|well|hmm+)[,\s]+)*(?:no|nope|nah|not really|wrong|not quite|that's not|that is not|i don't|not usually|never|not at all|""" +
+            """(?:of course|absolutely|definitely|certainly|usually|probably|really) not)\b""",
         RegexOption.IGNORE_CASE,
     )
 

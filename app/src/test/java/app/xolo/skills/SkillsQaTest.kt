@@ -155,7 +155,7 @@ class SkillsQaTest {
 
     // MemoryRules.kt:74: \bI\b is case-sensitive, and speech-to-text gives a lowercase "i".
     @Test fun lowercaseI() {
-        assertEquals("Sanjay like mangoes", FactText.extract("remember that i like mangoes", "Sanjay"))
+        assertEquals("Sanjay likes mangoes", FactText.extract("remember that i like mangoes", "Sanjay"))
     }
 
     // MemoryRules.kt:54: fillers, a comma after "remember", and "don't forget".

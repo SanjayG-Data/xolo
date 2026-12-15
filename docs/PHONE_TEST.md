@@ -29,7 +29,12 @@ Debug panel = triple-tap the top-left corner of the screen.
 - [ ] *"Set a timer for 1 minute"* → it rings after a minute. Tap the face to stop it.
 - [ ] *"Set an alarm for* (2 minutes from now)*"* → it rings at that time.
 - [ ] *"Remind me to drink water in 2 minutes"* → it rings and says *drink water*.
-- [ ] Set two timers, then *"cancel the timer"* → it asks which one.
+- [ ] Set two timers, then *"cancel the timer"* → it asks which one. Answer *"the first one"*,
+      *"both"* or *"never mind"*.
+- [ ] While an alarm rings, say *"snooze"* → it stops and rings again 9 minutes later.
+- [ ] *"Set a timer for 5"* → a 5-minute timer. *"How long until my timer?"* → it tells you.
+- [ ] *"Remember that I like mangoes"* → Memory screen shows *(your name) likes mangoes*.
+      Say it again: it is not added twice.
 - [ ] *"What timers do I have?"*
 - [ ] *"Start the stopwatch"* … *"stop the stopwatch"*.
 - [ ] *"Let's play rock paper scissors"*, *"let's play 20 questions"*, *"guess the number"*.
@@ -51,6 +56,9 @@ Debug panel = triple-tap the top-left corner of the screen.
 - [ ] Set a 5-minute timer, swipe Xolo away in the recent-apps list: it still rings.
 - [ ] Set a reminder 10 minutes ahead, restart the phone, wait: it still rings (open Xolo
       after the restart so it can listen again).
+- [ ] Lock the phone, let a timer ring: Xolo shows over the lock screen and rings for up to
+      about 10 minutes if nobody stops it.
+- [ ] Refuse the microphone permission twice: Xolo opens its settings page with a short note.
 - [ ] Debug panel → Phone shows *Heat: cool* and *Background: running*.
 - [ ] (Optional) **Use Xolo as the home screen**, pick Xolo in the list, press the Home button:
       Xolo appears. Switch it off again afterwards if you prefer.

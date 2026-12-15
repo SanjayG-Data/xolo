@@ -202,7 +202,13 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmForget = false },
             title = { Text("Forget everything?") },
-            text = { Text("Xolo will forget every fact and event. This can't be undone (unless you made a backup).") },
+            text = {
+                Text(
+                    "Xolo will forget everything it knows: facts, the arrive/leave log, chat summaries, the diary, " +
+                        "the \"about you\" profile, imported notes, and all timers, alarms and reminders. " +
+                        "This can't be undone (unless you made a backup).",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmForget = false
@@ -246,7 +252,13 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
                         } catch (e: Throwable) {
                             // Only the kind of error: the message could contain the whole backup file.
                             XoloLog.w("Memory", "restore failed: ${e.javaClass.simpleName}")
-                            "Restore failed: this file is not a Xolo memory backup (or it is damaged). Nothing was changed."
+                            val why = when (e.message) {
+                                "This backup was made by a newer Xolo." -> "it was made by a newer Xolo (update this one first)"
+                                "This backup is empty." -> "the backup is empty"
+                                "too big" -> "the file is too big (over 10 MB)"
+                                else -> "this file is not a Xolo memory backup (or it is damaged)"
+                            }
+                            "Restore failed: $why. Nothing was changed."
                         }
                     }
                 }) { Text("Restore") }

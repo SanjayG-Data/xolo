@@ -107,7 +107,7 @@ fun SetupScreen(app: XoloApp, activity: MainActivity, onOpenModels: () -> Unit, 
         Text("English (the only language for now).", fontSize = 14.sp)
 
         Step("4. Permissions")
-        Text("Nothing is recorded or saved: sound and pictures are used in memory and thrown away.", fontSize = 12.sp, color = Hint)
+        Text("No sound or pictures are ever recorded or saved: they are used in memory and thrown away.", fontSize = 12.sp, color = Hint)
         PermissionRow("Microphone: hear its name and what you say", mic) { activity.ask(listOf(Manifest.permission.RECORD_AUDIO)) }
         PermissionRow("Camera: see when you are at your desk", camera) { activity.ask(listOf(Manifest.permission.CAMERA)) }
         PermissionRow("Notifications: ring timers with the screen off", notify) {

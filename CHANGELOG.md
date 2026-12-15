@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1: production review and QA
+- Stability: the ears retry after a failure (5 s, 30 s, then every 5 minutes); the brain can
+  no longer be loaded, unloaded and asked at the same time; long chats start a fresh
+  conversation (with a summary) instead of overflowing; very long numbers no longer crash the
+  voice; the camera retries after a failure; the brain loads when Xolo is opened, not at boot.
+- Privacy: nothing is copied to Google backups or a new phone; logs no longer contain names,
+  times or what you said; Xolo's own memory skips "facts" that look like instructions.
+- Battery: notes search is pre-indexed and runs off the main thread; huge note imports are
+  capped; the body's pan servo rests when still.
+- Understanding (478 test phrases, all passing): "no wait, make it 10 minutes", "a couple
+  of minutes", "set a timer for 5", "how long until my timer?", "cancel it", "cancel the
+  last alarm", "bedtime", "I quit" in games, "absolutely not", "I like X" → "Sanjay likes X";
+  alarms at "6 tomorrow" mean 6 am; timers longer than a day and reminders over a year
+  ahead are refused.
+- Alarms: "which one?" answers ("the first", "both", "never mind"); "snooze" (9 minutes);
+  an alarm rings for about 10 minutes, speaking only the first few times; the tune uses the
+  alarm volume.
+- Screens: Models asks before deleting and keeps importing past a bad file; Memory explains
+  what "Forget everything" deletes and why a restore failed; after two refusals Xolo opens
+  its Android settings page; a first-start hint shows when the brain or voice is missing.
+- README: direct download links for the brain files; more troubleshooting.
+
 ## 0.1 (Phase 7): robot body
 - Firmware for an ESP32-S3 (`firmware/xolo_body`): a Bluetooth Low Energy service that
   drives two servos on a pan-tilt stand, with smooth eased movement, turning toward your

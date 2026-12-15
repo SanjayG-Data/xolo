@@ -192,8 +192,15 @@ Xolo is built with **Claude Code** (Anthropic's AI coding agent), one phase at a
 
 ## Setting up Xolo
 
-**Importing the brain:** download the model file (see docs/RESEARCH.md), then open the
-debug panel → **Brain models…** → **Import files…** and pick it from Downloads.
+**Importing the brain:** download one brain file in Chrome on the phone (the setup page
+says which one suits your phone), then open the debug panel → **Brain models…** →
+**Import files…** and pick it from Downloads.
+
+| Brain | Size | Link |
+|---|---|---|
+| Gemma 4 E2B (best for 8 GB phones like the Galaxy S23) | 2.6 GB | https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm |
+| Gemma 4 E4B (smarter, slower; 12 GB phones) | 3.7 GB | https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm |
+| Qwen3 1.7B (small and fast; 6 GB phones) | 1.0 GB | https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm |
 
 **Importing the voice and ears** (six files, about 205 MB in total). Download all six in
 Chrome on the phone, then import them the same way (long-press to pick several at once):
@@ -295,6 +302,8 @@ and pick **One UI Home** again.
 | The brain shows *Failed* | Xolo tries once more after 2 minutes. If it still fails, restart the phone, or pick a smaller brain in **Brain models…**. |
 | Xolo crashed | It shows the crash next time it opens. Tap **Share** and send it to the developer. |
 | Nothing happens when I say the wake phrase | Debug panel → Voice: check the ears are on and the phrase is the one you picked. Try a higher *Wake sensitivity*. |
+| Alarms after a phone restart | Unlock the phone once after it restarts: Android only lets Xolo set its alarms again after the first unlock. |
+| I said "no" to a permission twice | Tap **Allow** again: Xolo opens its page in Android's settings. Tap **Permissions** and allow it there. |
 
 The full 24-hour test is in [docs/SOAK_TEST.md](docs/SOAK_TEST.md).
 
