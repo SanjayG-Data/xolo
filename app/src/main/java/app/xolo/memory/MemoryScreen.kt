@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.xolo.XoloApp
+import app.xolo.brain.PetProfile
 import app.xolo.debug.XoloLog
+import app.xolo.routine.NotesSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,7 +81,7 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
     val diary by produceState(emptyList<DiaryEntry>(), changes) { value = memory.diary() }
     val notes by produceState(emptyList<NotePiece>(), changes) { value = memory.notes() }
     val profile by produceState("", changes) { value = memory.getValue("about_profile").orEmpty() }
-    val routineText = app.routine.routine.describe(app.xolo.brain.PetProfile.OWNER_NAME)
+    val routineText = app.routine.routine.describe(PetProfile.OWNER_NAME)
     val importNotes = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
@@ -88,7 +90,7 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
             for (uri in uris) {
                 try {
                     val (title, text) = withContext(Dispatchers.IO) { readNote(context, uri) }
-                    val pieces = app.xolo.routine.NotesSearch.split(text)
+                    val pieces = NotesSearch.split(text)
                     if (pieces.isEmpty()) { failed++; continue }
                     memory.addNote(title, pieces)
                     files++
