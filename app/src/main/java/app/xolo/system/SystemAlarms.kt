@@ -106,7 +106,12 @@ class AlarmReceiver : BroadcastReceiver() {
         val app = context.applicationContext as XoloApp // starting the app also starts the skills
         when (intent.action) {
             SystemAlarms.ACTION_STOP -> app.skills.dismissAlarm()
-            else -> app.skills.checkNow()
+            else -> {
+                app.skills.checkNow()
+                // If Xolo isn't running in the background, a short service keeps it awake while it rings
+                // (otherwise Android may pause the app before the sound plays).
+                if (!XoloService.running.value) XoloService.startForRing(context)
+            }
         }
     }
 }

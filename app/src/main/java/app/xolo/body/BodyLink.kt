@@ -14,7 +14,11 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
@@ -74,6 +78,20 @@ class BodyLink(context: Context, private val scope: CoroutineScope, private val 
         scope.launch { followFace() }
         scope.launch { followFeelings() }
         reconnect(delayMs = 0)
+        // Bluetooth switched back on: reconnect to the paired body.
+        ContextCompat.registerReceiver(appContext, object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                    BluetoothAdapter.STATE_ON -> if (command == null) reconnect(delayMs = 1_000)
+                    BluetoothAdapter.STATE_OFF -> { reconnectJob?.cancel(); disconnect(); if (paired) _status.value = "Bluetooth is off" }
+                }
+            }
+        }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    /** The Nearby devices permission may have just been given: connect to a paired body. */
+    fun permissionChanged() {
+        if (paired && command == null && gatt == null && scanning == null && hasPermission()) reconnect(delayMs = 0)
     }
 
     /** Looks for a body nearby (15 s) and pairs with the first one found. */
@@ -163,14 +181,15 @@ class BodyLink(context: Context, private val scope: CoroutineScope, private val 
     }
 
     private val callback = object : BluetoothGattCallback() {
+        // These run on a Bluetooth thread: hop to the main thread, then check it is still the current link.
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (g !== gatt) return
-            if (newState == BluetoothProfile.STATE_CONNECTED) {
-                _status.value = "connected, setting up…"
-                g.discoverServices()
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                XoloLog.i(TAG, "body disconnected (status $status)")
-                scope.launch {
+            scope.launch {
+                if (g !== gatt) return@launch
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    _status.value = "connected, setting up…"
+                    if (hasPermission()) g.discoverServices()
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    XoloLog.i(TAG, "body disconnected (status $status)")
                     disconnect()
                     _status.value = "body out of range or off (will reconnect)"
                     reconnect(delayMs = 5_000)
@@ -179,18 +198,24 @@ class BodyLink(context: Context, private val scope: CoroutineScope, private val 
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (g !== gatt) return
-            val ch = g.getService(SERVICE)?.getCharacteristic(COMMAND)
-            if (ch == null) {
-                _status.value = "this device is not a Xolo body"
-                return
+            scope.launch {
+                if (g !== gatt) return@launch
+                val ch = if (status == BluetoothGatt.GATT_SUCCESS) g.getService(SERVICE)?.getCharacteristic(COMMAND) else null
+                if (ch == null) {
+                    XoloLog.w(TAG, "body setup failed (status $status)")
+                    disconnect()
+                    _status.value = if (status == BluetoothGatt.GATT_SUCCESS) "this device is not a Xolo body"
+                        else "setup failed, trying again…"
+                    if (status != BluetoothGatt.GATT_SUCCESS) reconnect(delayMs = 10_000)
+                    return@launch
+                }
+                command = ch
+                lastLookSent = null
+                _connected.value = true
+                _status.value = "connected"
+                XoloLog.i(TAG, "body connected")
+                events.trySend(if (brain.state.value.state == PetState.SLEEPING) "Z" else "W")
             }
-            command = ch
-            lastLookSent = null
-            _connected.value = true
-            _status.value = "connected"
-            XoloLog.i(TAG, "body connected")
-            events.trySend(if (brain.state.value.state == PetState.SLEEPING) "Z" else "W")
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {

@@ -92,9 +92,9 @@ void handle(const String &cmd) {
     float x = clampf(cmd.substring(1, comma).toInt(), -100, 100) / 100.0f;
     float y = clampf(cmd.substring(comma + 1).toInt(), -100, 100) / 100.0f;
     // Closed loop: nudge the head toward the face; as it turns, the face moves to the middle of the picture.
-    // You on the left of the screen = on the robot's right.
-    if (fabsf(x) > 0.1f) basePan = clampf(basePan + PAN_DIR * x * 4.0f, PAN_MIN, PAN_MAX);
-    if (fabsf(y) > 0.1f) baseTilt = clampf(baseTilt + TILT_DIR * y * 3.0f, TILT_MIN, TILT_MAX);
+    // You on the left of the screen (x < 0) = on the robot's right (bigger pan angle), so pan moves opposite to x.
+    if (fabsf(x) > 0.1f) basePan = clampf(basePan - x * 4.0f, PAN_MIN, PAN_MAX);
+    if (fabsf(y) > 0.1f) baseTilt = clampf(baseTilt + y * 3.0f, TILT_MIN, TILT_MAX);
     lastLookAt = millis();
   } else if (c == 'E') {
     if (!sleeping) doEmotion(cmd.substring(1));
@@ -106,7 +106,7 @@ void handle(const String &cmd) {
     basePan = PAN_CENTER; baseTilt = TILT_CENTER;
   } else if (c == 'Z') {
     sleeping = true; gestureLen = 0; offPan = offTilt = 0;
-    basePan = PAN_CENTER; baseTilt = clampf(TILT_CENTER + TILT_DIR * 25, TILT_MIN, TILT_MAX);
+    basePan = PAN_CENTER; baseTilt = clampf(TILT_CENTER + 25, TILT_MIN, TILT_MAX);
   } else if (c == 'W') {
     sleeping = false; basePan = PAN_CENTER; baseTilt = TILT_CENTER;
   }
@@ -129,9 +129,16 @@ class CommandCallbacks : public BLECharacteristicCallbacks {
   }
 };
 
+// Everything above thinks "bigger pan angle = robot turns right, bigger tilt angle = looks down"; PAN_DIR / TILT_DIR
+// flip that here for a servo that is mounted the other way round.
+void writeServos() {
+  panServo.write((int)lroundf(PAN_CENTER + PAN_DIR * (curPan - PAN_CENTER)));
+  tiltServo.write((int)lroundf(TILT_CENTER + TILT_DIR * (curTilt - TILT_CENTER)));
+}
+
 void moveServos() {
-  float wantPan = clampf(basePan + PAN_DIR * offPan, PAN_MIN, PAN_MAX);
-  float wantTilt = clampf(baseTilt + TILT_DIR * offTilt, TILT_MIN, TILT_MAX);
+  float wantPan = clampf(basePan + offPan, PAN_MIN, PAN_MAX);
+  float wantTilt = clampf(baseTilt + offTilt, TILT_MIN, TILT_MAX);
   // Smooth: move a part of the way each tick, but never faster than about 150 degrees a second.
   float dp = clampf((wantPan - curPan) * 0.25f, -3.0f, 3.0f);
   float dt = clampf((wantTilt - curTilt) * 0.25f, -3.0f, 3.0f);
@@ -144,8 +151,7 @@ void moveServos() {
       tiltServo.attach(TILT_PIN, 500, 2400);
       attached = true;
     }
-    panServo.write((int)lroundf(curPan));
-    tiltServo.write((int)lroundf(curTilt));
+    writeServos();
   } else if (attached && millis() - lastMoveAt > DETACH_AFTER_MS) {
     panServo.detach(); // a resting servo does not buzz or get warm
     tiltServo.detach();

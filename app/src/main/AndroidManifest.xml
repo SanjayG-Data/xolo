@@ -73,7 +73,7 @@
         <service
             android:name=".system.XoloService"
             android:exported="false"
-            android:foregroundServiceType="microphone|camera" />
+            android:foregroundServiceType="microphone|camera|shortService" />
 
         <receiver
             android:name=".system.AlarmReceiver"

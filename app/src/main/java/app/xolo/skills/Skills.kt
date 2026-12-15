@@ -62,6 +62,10 @@ class Skills(
     private var stopwatchStart: Long? = null
     @Volatile private var alarms: List<StoredAlarm> = emptyList()
     @Volatile private var ringing: StoredAlarm? = null
+        set(value) { field = value; _isRinging.value = value != null }
+    private val _isRinging = MutableStateFlow(false)
+    /** True while a timer, alarm or reminder rings (the screen then shows over the lock screen). */
+    val isRinging: StateFlow<Boolean> = _isRinging.asStateFlow()
     /** What was stopped last and when: "Xolo, stop the timer" stops the ringing (the wake phrase already did). */
     @Volatile private var stopped: StoredAlarm? = null
     @Volatile private var stoppedAt = 0L

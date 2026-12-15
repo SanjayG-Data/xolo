@@ -233,7 +233,7 @@ class Behaviors(
             coverJob = scope.launch {
                 delay(COVERED_MS)
                 val s = brain.state.value.state
-                if (s == PetState.IDLE || s == PetState.REACTING) goToSleep(SleepReason.COVERED)
+                if (s == PetState.IDLE || s == PetState.REACTING || s == PetState.OVERHEATED) goToSleep(SleepReason.COVERED)
             }
         } else if (reason() == SleepReason.COVERED) {
             if (isNight()) sleepReason = SleepReason.NIGHT // at night it stays asleep
@@ -324,7 +324,7 @@ class Behaviors(
         // Nobody around: interactions always count; a face counts only in the daytime.
         val touchedAgo = now - snap.lastInteractionAt
         val aloneFor = if (night) touchedAgo else minOf(touchedAgo, now - lastFaceAt)
-        if (snap.state == PetState.IDLE) {
+        if (snap.state == PetState.IDLE || snap.state == PetState.OVERHEATED) {
             when {
                 night && aloneFor >= NIGHT_IDLE_MS -> goToSleep(SleepReason.NIGHT)
                 !night && aloneFor >= SLEEP_AFTER_MS -> goToSleep(SleepReason.BORED)

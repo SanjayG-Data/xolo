@@ -9,6 +9,12 @@
 - App: debug panel → Robot body (Find and connect, Forget, Nod/Shake/Happy tests). It sends
   your face position at most 10 times a second and Xolo's emotions, and reconnects by itself.
 - docs/BODY.md: parts list, wiring (servos on their own 5 V supply), flashing, fixes.
+- Review fixes (phases 6 and 7): no crash on first start before permissions are given; an
+  alarm that fires while Android had closed Xolo keeps the app awake until it has rung; a
+  ringing alarm shows Xolo over the lock screen; switching off "keep running" no longer
+  turns off the senses while you look at Xolo; a hot Xolo can still fall asleep and no longer
+  gets stuck listening; the body turns toward you (not away), reconnects when Bluetooth
+  comes back on, and retries a failed setup. docs/PHONE_TEST.md: one checklist for everything.
 
 ## 0.1 (Phase 6): background, alarms, heat, setup
 - Runs in the background: a foreground service keeps the ears and eyes working with the

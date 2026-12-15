@@ -58,6 +58,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.xolo.system.XoloService
 import app.xolo.setup.AboutScreen
@@ -98,6 +100,13 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val app = application as XoloApp
         val brain = app.brain
+        // While a timer or alarm rings, Xolo shows over the lock screen and switches the screen on.
+        lifecycleScope.launch {
+            app.skills.isRinging.collect { ringing ->
+                setShowWhenLocked(ringing)
+                setTurnScreenOn(ringing)
+            }
+        }
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
@@ -225,16 +234,23 @@ class MainActivity : ComponentActivity() {
         app.eyes.setScreenOff(false)
         // Phase 6: the background service keeps the ears and eyes working when Xolo is not on screen.
         // Android only lets it start while Xolo is visible, so it is (re)started here.
+        XoloService.handBack = { attachSenses() } // if the service stops while Xolo is on screen
         XoloService.start(this)
-        if (!XoloService.running.value) {
-            app.ears.setForeground(true)
-            app.eyes.attach(this, display?.rotation ?: 0)
-            app.body.start()
-        }
+        if (!XoloService.running.value) attachSenses()
+    }
+
+    /** The screen holds the microphone, camera and sensors itself (no background service). */
+    private fun attachSenses() {
+        val app = application as XoloApp
+        app.ears.setForeground(true)
+        app.eyes.detach()
+        app.eyes.attach(this, display?.rotation ?: 0)
+        app.body.start()
     }
 
     override fun onStop() {
         val app = application as XoloApp
+        XoloService.handBack = null
         if (XoloService.running.value) {
             app.eyes.setScreenOff(true) // fewer camera frames while nobody can see the face
         } else {
@@ -258,6 +274,7 @@ class MainActivity : ComponentActivity() {
         app.eyes.setPermission(granted(Manifest.permission.CAMERA))
         // A permission given just now: the background service may now have something to keep running.
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) XoloService.start(this)
+        app.bodyLink.permissionChanged()
     }
 
     /** Asks for permission to show notifications (the ringing alarm and "Xolo is awake"). */

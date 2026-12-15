@@ -103,6 +103,7 @@ class ChatController(
                 if (outcome == null && brain.hot) {
                     _ui.value = ChatUi(userText = clean, reply = HOT_REPLY)
                     if (speaker.isReady()) { speaker.say(HOT_REPLY); speaker.finish() }
+                    brain.calm() // back to the sweaty resting face (not stuck "listening")
                     return@launch
                 }
                 if (outcome == null) {
