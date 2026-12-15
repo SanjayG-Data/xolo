@@ -18,7 +18,8 @@ class Chime {
     private val up: AudioTrack? = build(floatArrayOf(660f, 990f))
     private val down: AudioTrack? = build(floatArrayOf(880f, 587f))
     // A cheerful little tune for timers, alarms and reminders (about 1 s).
-    private val ring: AudioTrack? = build(floatArrayOf(784f, 988f, 1175f, 1568f, 0f, 1175f, 1568f, 0f, 784f, 988f, 1175f, 1568f))
+    // Played as an alarm sound, so silent/vibrate mode does not mute it (like an alarm clock app).
+    private val ring: AudioTrack? = build(floatArrayOf(784f, 988f, 1175f, 1568f, 0f, 1175f, 1568f, 0f, 784f, 988f, 1175f, 1568f), alarm = true)
 
     fun listening() = play(up)
     fun gaveUp() = play(down)
@@ -33,12 +34,12 @@ class Chime {
         }.onFailure { XoloLog.w(TAG, "chime failed: ${it.message}") }
     }
 
-    private fun build(freqs: FloatArray): AudioTrack? = runCatching {
+    private fun build(freqs: FloatArray, alarm: Boolean = false): AudioTrack? = runCatching {
         val samples = tones(freqs)
         val t = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build(),
             )

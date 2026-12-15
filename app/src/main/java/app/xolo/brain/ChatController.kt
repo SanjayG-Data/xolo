@@ -12,6 +12,7 @@ import app.xolo.speech.SentenceSplitter
 import app.xolo.speech.Speaker
 import app.xolo.speech.Utterance
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -49,7 +50,7 @@ class ChatController(
     private val memory: Memory,
 ) {
     /** Builds what Xolo remembers for each message (set up by XoloApp). */
-    var memoryContext: suspend () -> MemoryContext = { MemoryContext() }
+    var memoryContext: suspend (String) -> MemoryContext = { MemoryContext() }
     /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
     var skills: suspend (String) -> SkillOutcome? = { null }
     private var summaryJob: Job? = null
@@ -83,10 +84,14 @@ class ChatController(
         needsNewConversation = true
     }
 
+    /** Phase 6: the phone is warm, so replies are kept short (less work for the chip). */
+    @Volatile var shortReplies = false
+        set(value) { if (field != value) { field = value; needsNewConversation = true } }
+
     fun send(text: String, heard: Utterance? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
-        if (llm.status.value !is LlmStatus.Ready) {
+        if (llm.status.value !is LlmStatus.Ready || brain.hot) {
             // Skills still work without the brain (said in plain words).
             job = scope.launch {
                 val found = FactText.find(clean)
@@ -95,6 +100,12 @@ class ChatController(
                     val saved = runCatching { memory.addFact(found.text) }.getOrDefault(false)
                     SkillOutcome("", if (saved) "Okay, I'll remember that." else "My privacy switch is on, so I can't save that.")
                 } else runCatching { skills(clean) }.getOrNull()
+                if (outcome == null && brain.hot) {
+                    _ui.value = ChatUi(userText = clean, reply = HOT_REPLY)
+                    if (speaker.isReady()) { speaker.say(HOT_REPLY); speaker.finish() }
+                    brain.calm() // back to the sweaty resting face (not stuck "listening")
+                    return@launch
+                }
                 if (outcome == null) {
                     _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
                     brain.react(Emotion.SAD, 3_000)
@@ -129,7 +140,7 @@ class ChatController(
             try {
                 val now = SystemClock.elapsedRealtime()
                 if (needsNewConversation || turns >= MAX_TURNS || now - lastTurnAt > FORGET_AFTER_MS) {
-                    llm.newConversation(prompts.systemPrompt(), MAX_REPLY_TOKENS)
+                    llm.newConversation(prompts.systemPrompt(), if (shortReplies) SHORT_REPLY_TOKENS else MAX_REPLY_TOKENS)
                     needsNewConversation = false
                     turns = 0
                     hadPrivateTurn = false
@@ -142,7 +153,7 @@ class ChatController(
                 val saved = fact?.takeIf { memory.addFact(it) }
                 if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
-                val context = runCatching { memoryContext() }.getOrElse {
+                val context = runCatching { memoryContext(clean) }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
                 }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
                 // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
@@ -179,6 +190,8 @@ class ChatController(
                 brain.react(parsed.emotion)
                 turns++
                 lastTurnAt = SystemClock.elapsedRealtime()
+                // Each turn re-sends what Xolo remembers: start fresh before the conversation gets too long.
+                llm.stats.value.contextTokens?.let { if (it > CONTEXT_BUDGET_TOKENS) needsNewConversation = true }
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
@@ -207,9 +220,11 @@ class ChatController(
      */
     private fun scheduleSummary() {
         summaryJob?.cancel()
-        val wait = if (turns >= MAX_TURNS) 0L else SUMMARY_AFTER_MS
+        // A full (or too long) conversation is summed up right away, before the next one replaces it.
+        val wait = if (turns >= MAX_TURNS || needsNewConversation) 0L else SUMMARY_AFTER_MS
         summaryJob = scope.launch {
             delay(wait)
+            while (brain.hot) delay(60_000) // no extra work while the phone is hot
             if (turns == 0 || hadPrivateTurn || memory.privacy.value) return@launch
             val owner = PetProfile.OWNER_NAME
             val text = StringBuilder()
@@ -237,10 +252,47 @@ class ChatController(
         }
     }
 
+    /**
+     * A job for the brain that isn't part of the chat (the nightly diary, the weekly profile).
+     * Runs in its own fresh conversation and is never spoken. Returns null if the brain is busy or
+     * not loaded, or if you start talking meanwhile (your message cancels it).
+     */
+    suspend fun sideTask(system: String, prompt: String, maxTokens: Int): String? {
+        if (llm.status.value !is LlmStatus.Ready || brain.hot || _ui.value.busy || job?.isActive == true ||
+            summaryJob?.isActive == true
+        ) return null
+        val result = CompletableDeferred<String?>()
+        job = scope.launch {
+            try {
+                needsNewConversation = true // the chat starts fresh afterwards
+                llm.newConversation(system, maxTokens)
+                val text = StringBuilder()
+                llm.generate(prompt).collect { text.append(it) }
+                result.complete(EmotionTag.parse(text.toString()).text.trim())
+            } catch (e: CancellationException) {
+                llm.cancel()
+                result.complete(null)
+                throw e
+            } catch (e: Throwable) {
+                XoloLog.w(TAG, "side task failed: ${e.message}")
+                result.complete(null)
+            }
+        }
+        return result.await()
+    }
+
     /** Stop the current reply (e.g. a tap on the face while speaking). */
     fun stop() {
         job?.cancel()
         speaker.stop()
+    }
+
+    /** Before the brain is reloaded: stop the reply, the summary and any side task, and wait for them. */
+    suspend fun stopAll() {
+        speaker.stop()
+        job?.cancelAndJoin()
+        summaryJob?.cancelAndJoin()
+        summaryJob = null
     }
 
     private companion object {
@@ -248,6 +300,10 @@ class ChatController(
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
         const val MAX_REPLY_TOKENS = 200
+        const val SHORT_REPLY_TOKENS = 100
+        /** Start a new conversation once it holds this many tokens (keeps well inside the model's limit). */
+        const val CONTEXT_BUDGET_TOKENS = 2_500
+        const val HOT_REPLY = "I'm too hot to think right now. Let me cool down for a bit!"
         const val SUMMARY_AFTER_MS = 5 * 60_000L
     }
 }

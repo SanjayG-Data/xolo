@@ -43,6 +43,11 @@ import app.xolo.BuildConfig
 import app.xolo.MainActivity
 import app.xolo.XoloApp
 import app.xolo.brain.PetProfile
+import app.xolo.body.BodyLink
+import app.xolo.setup.HomeScreen
+import app.xolo.system.Heat
+import app.xolo.system.SystemAlarms
+import app.xolo.system.XoloService
 import app.xolo.senses.EyesMode
 import app.xolo.speech.EarsMode
 import app.xolo.speech.SpeechCatalog
@@ -72,6 +77,8 @@ fun DebugOverlay(
     onOpenModels: () -> Unit,
     onOpenPrompt: () -> Unit,
     onOpenMemory: () -> Unit,
+    onOpenSetup: () -> Unit,
+    onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -100,6 +107,12 @@ fun DebugOverlay(
     var nightStart by remember { mutableStateOf(app.behaviors.nightStart) }
     var nightEnd by remember { mutableStateOf(app.behaviors.nightEnd) }
     val scope = rememberCoroutineScope()
+    val heat by app.health.heat.collectAsStateWithLifecycle()
+    val inBackground by XoloService.running.collectAsStateWithLifecycle()
+    var backgroundOn by remember { mutableStateOf(XoloService.enabled(context)) }
+    var homeOn by remember { mutableStateOf(HomeScreen.isOn(context)) }
+    val bodyStatus by app.bodyLink.status.collectAsStateWithLifecycle()
+    val bodyConnected by app.bodyLink.connected.collectAsStateWithLifecycle()
     val stats by produceState<DeviceStats?>(null) {
         while (true) {
             value = withContext(Dispatchers.Default) { runCatching { DeviceStats.read(context) }.getOrNull() }
@@ -341,6 +354,48 @@ fun DebugOverlay(
             OutlinedButton(onClick = onOpenPrompt) { Text("Personality…") }
         }
 
+        Section("Phone")
+        Mono("${app.health.describe()}\nBackground: ${if (inBackground) "running" else "not running"}" +
+            "\nNotifications: ${if (SystemAlarms.canNotify(context)) "allowed" else "not allowed"}" +
+            (if (heat != Heat.COOL) "\n(${heat.name.lowercase()}: fewer camera frames${if (heat == Heat.HOT) ", no thinking" else ", short replies"})" else ""))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = backgroundOn, onCheckedChange = { on ->
+                backgroundOn = on
+                XoloService.setEnabled(context, on)
+                if (on) XoloService.start(context)
+            })
+            Spacer(Modifier.width(8.dp))
+            Text("Keep listening and watching when the screen is off (shows a notification)", fontSize = 13.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = homeOn, onCheckedChange = { on -> homeOn = on; HomeScreen.set(context, on) })
+            Spacer(Modifier.width(8.dp))
+            Text("Use Xolo as the home screen (then pick it in Android's list)", fontSize = 13.sp)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!SystemAlarms.canNotify(context)) {
+                OutlinedButton(onClick = { (context as? MainActivity)?.askNotificationPermission() }) { Text("Allow notifications") }
+            }
+            OutlinedButton(onClick = onOpenSetup) { Text("Setup…") }
+            OutlinedButton(onClick = onOpenAbout) { Text("About and licenses…") }
+        }
+
+        Section("Robot body (optional)")
+        Mono("Body: $bodyStatus")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = {
+                if (!app.bodyLink.hasPermission()) (context as? MainActivity)?.ask(BodyLink.PERMISSIONS)
+                else app.bodyLink.findAndConnect()
+            }) { Text(if (app.bodyLink.hasPermission()) "Find and connect" else "Allow Nearby devices") }
+            if (app.bodyLink.paired) OutlinedButton(onClick = { app.bodyLink.forget() }) { Text("Forget body") }
+            if (bodyConnected) {
+                OutlinedButton(onClick = { app.bodyLink.test("N") }) { Text("Nod") }
+                OutlinedButton(onClick = { app.bodyLink.test("S") }) { Text("Shake") }
+                OutlinedButton(onClick = { app.bodyLink.test("happy") }) { Text("Happy") }
+                OutlinedButton(onClick = { app.bodyLink.test("C") }) { Text("Look ahead") }
+            }
+        }
+
         Section("Debug log")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = verbose, onCheckedChange = { verbose = it; XoloLog.setVerbose(it) })
@@ -354,7 +409,7 @@ fun DebugOverlay(
                     shareText(context, "Xolo debug log", text)
                 }
             }) { Text("Share debug log") }
-            OutlinedButton(onClick = { testCrash() }) { Text("Test crash") }
+            if (verbose) OutlinedButton(onClick = { testCrash() }) { Text("Test crash") } // for testing only
         }
         Spacer(Modifier.height(24.dp))
     }

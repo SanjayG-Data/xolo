@@ -65,13 +65,33 @@ object TimeParse {
         return core to w.substring(core.length)
     }
 
+    /** Longest duration understood (a year); anything longer is a mistake, not a timer. */
+    const val MAX_SECONDS = 366L * 24 * 3600
+
+    /** "5 minutes, no wait, 10 minutes": only what comes after the correction counts. */
+    private val correction = Regex("""\b(?:no wait|no,? wait|wait no|actually|i mean|sorry|make (?:it|that)|no no|scratch that)\b""", RegexOption.IGNORE_CASE)
+
     /** A duration in what was said, in seconds ("1 hour and 30 minutes" → 5400), or null. */
     fun duration(text: String): Long? {
+        // A correction: use the last part if it has a duration in it.
+        correction.findAll(text).lastOrNull()?.let { m ->
+            durationRaw(text.substring(m.range.last + 1))?.let { return it }
+        }
+        return durationRaw(text)
+    }
+
+    private fun durationRaw(text: String): Long? {
+        // "-5 minutes", "minus 5 minutes": not a real duration.
+        if (Regex("""(?:^|[\s(])-\s*\d|\b(?:minus|negative)\s+\S""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return null
         val s = normalize(text)
         var total = 0.0
         var found = false
+        // "a couple of minutes" = 2, "a few minutes" = 3
+        Regex("""\b(?:a )?(couple|few)(?: of)? (hours?|minutes?|mins?|seconds?|secs?)\b""").findAll(s).forEach { m ->
+            total += (if (m.groupValues[1] == "couple") 2 else 3) * unitSeconds(m.groupValues[2]); found = true
+        }
         Regex("""\b(\d+(?:\.\d+)?)\s*($UNIT)\b""").findAll(s).forEach { m ->
-            total += m.groupValues[1].toDouble() * unitSeconds(m.groupValues[2]); found = true
+            total += (m.groupValues[1].toDoubleOrNull() ?: return null) * unitSeconds(m.groupValues[2]); found = true
         }
         // "1 and a half hours", "an hour and a half"
         Regex("""\b(\d+)\s+and a half\s+(hours?|minutes?)\b""").findAll(s).forEach { m ->
@@ -95,7 +115,7 @@ object TimeParse {
                 val n = m.groupValues[2].toInt()
                 if (n < 60) total += n * (if (m.groupValues[1].startsWith("h")) 60 else 1)
             }
-        return if (found && total >= 1) total.toLong() else null
+        return if (found && total >= 1 && total <= MAX_SECONDS) total.toLong() else null
     }
 
     private fun unitSeconds(unit: String): Long = when {
@@ -110,7 +130,7 @@ object TimeParse {
      * unless "morning" / "evening" / "tonight" / "afternoon" says which.
      * [wakeUp]: a wake-up alarm, so "6" means 6 in the morning.
      */
-    fun clockTime(text: String, now: LocalDateTime, wakeUp: Boolean = false): LocalDateTime? {
+    fun clockTime(text: String, now: LocalDateTime, wakeUp: Boolean = false, alarm: Boolean = false): LocalDateTime? {
         val s = normalize(text)
         // "good night" / "good morning" are greetings, not times of day.
         val dayPart = s.replace(Regex("""\bgood ?(?:morning|night|evening|afternoon)\b"""), " ")
@@ -170,10 +190,15 @@ object TimeParse {
             hour = hour % 12 + if (ampm == "pm") 12 else 0
         }
         val today = now.toLocalDate()
-        if (s.contains("tomorrow")) {
-            // Just after midnight, "tomorrow" usually still means the coming morning.
-            val day = if (now.hour < 4) today else today.plusDays(1)
-            if (ampm == null && hour in 1..6) hour += 12 // "tomorrow at 2" = 14:00; "tomorrow at 7" = 7:00
+        // A day was named: "tomorrow", "monday", "on friday".
+        val weekday = WEEKDAYS.entries.firstOrNull { (name, _) -> Regex("""\b$name\b""").containsMatchIn(s) }?.value
+        if (s.contains("tomorrow") || weekday != null) {
+            // Without am/pm: an alarm at 1–11 is in the morning; a reminder at 1–6 is in the afternoon.
+            if (ampm == null && hour in 1..6 && !alarm) hour += 12 // "tomorrow at 2" = 14:00; "tomorrow at 7" = 7:00
+            val day = if (weekday != null) {
+                val d = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(weekday))
+                if (d == today && !today.atTime(hour, minute).isAfter(now)) d.plusWeeks(1) else d
+            } else if (now.hour < 4) today else today.plusDays(1) // just after midnight, "tomorrow" = the coming morning
             val t = day.atTime(LocalTime.of(hour, minute))
             return if (t.isAfter(now)) t else t.plusDays(1)
         }
@@ -184,6 +209,13 @@ object TimeParse {
         }.flatMap { listOf(today.atTime(it), today.plusDays(1).atTime(it)) }
         return candidates.filter { it.isAfter(now) }.minOrNull()
     }
+
+    private val WEEKDAYS = linkedMapOf(
+        "mondays?" to java.time.DayOfWeek.MONDAY, "tuesdays?" to java.time.DayOfWeek.TUESDAY,
+        "wednesdays?" to java.time.DayOfWeek.WEDNESDAY, "thursdays?" to java.time.DayOfWeek.THURSDAY,
+        "fridays?" to java.time.DayOfWeek.FRIDAY, "saturdays?" to java.time.DayOfWeek.SATURDAY,
+        "sundays?" to java.time.DayOfWeek.SUNDAY,
+    )
 
     /** "5 minute", "1 hour 30 minute", "45 second": how Xolo names a timer. */
     fun describe(seconds: Long): String {

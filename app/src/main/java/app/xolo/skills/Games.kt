@@ -31,7 +31,9 @@ class Games(private val random: Random = Random.Default) {
     private val stopRe = Regex(
         """\b(?:i give up|give up|no more|i'?m done|i am done|that'?s enough|enough of this|""" +
             """(?:stop|quit|end|exit|finish|cancel|leave)(?: (?:the|this))? game|""" +
-            """(?:don'?t|do not) want to play|play anymore|something else|stop playing)\b""" +
+            """(?:don'?t|do not) want to play|play anymore|something else|stop playing|""" +
+            """i quit|i'?m quitting|can we stop|(?:i )?(?:wanna|want to|would like to|'d like to) stop|let'?s stop|""" +
+            """tell me the (?:answer|number)|what(?:'s| is| was) (?:the|your) (?:answer|number|secret(?: thing)?)|just tell me|reveal it)\b""" +
             """|^\W*(?:(?:ok|okay|xolo|nova|um+|let'?s|please)[,\s]+)*(?:stop|quit|end|exit|enough|finish|done)""" +
             """(?:\s+(?:it|now|please|playing|xolo|nova))*\W*$""",
         RegexOption.IGNORE_CASE,
@@ -106,6 +108,9 @@ class Games(private val random: Random = Random.Default) {
         // "one more guess: 64" → 64
         val n = TimeParse.firstNumber(text.replace(Regex("""\b(?:one more|another|last|1 more)\b""", RegexOption.IGNORE_CASE), " "))
             ?: return "(You are playing guess the number, but $owner didn't say a number. Ask for a guess from 1 to 100.)"
+        if (n !in 1..100) {
+            return "($owner said $n, but your number is from 1 to 100. Say so playfully and ask for a guess from 1 to 100. That one doesn't count.)"
+        }
         guesses++
         return when {
             n == secretNumber -> {
@@ -124,7 +129,8 @@ class Games(private val random: Random = Random.Default) {
         val guessed = Regex(
             """(?:\b(?:is it|it'?s|it is|is that|was it|it must be|my guess is|i guess|i think it'?s|you thought of)|^\W*)""" +
                 """\s*(?:an? |the |your )?(?:\w+\s+)?(?:$names)s?\b""",
-        ).containsMatchIn(lower) && !Regex("""\b(?:than|like|in|on|with|from|of|for|near|under)\s+(?:an? |the )?(?:$names)""").containsMatchIn(lower)
+        ).containsMatchIn(lower) && !Regex("""\b(?:than|like|in|on|with|from|of|for|near|under)\s+(?:an? |the )?(?:$names)""").containsMatchIn(lower) &&
+            !COMPOUNDS.containsMatchIn(lower) // "a hot dog" is food, not a dog
         if (guessed) {
             active = null
             return "($owner guessed it: your secret thing was $secretThing! Celebrate. The game is over.)"
@@ -148,6 +154,8 @@ class Games(private val random: Random = Random.Default) {
             "a rainbow", "a dinosaur", "a robot", "a pencil", "a butterfly", "a rocket", "a teapot", "an apple",
             "a dog", "a giraffe", "a clock", "a balloon", "a lion", "a mango", "a car", "a book",
         )
+        /** Two-word things that contain a secret word but are something else. */
+        val COMPOUNDS = Regex("""\bhot ?dogs?\b|\bsea ?lions?\b|\bcar (?:park|wash|seat)s?\b|\bbook ?(?:shelf|shelves|case|mark)s?\b|\bapple (?:pie|juice)\b|\bcat ?fish\b|\bpine ?apples?\b""")
         /** Other ways speech-to-text or people say the secret thing. */
         val ALIASES = mapOf(
             "bicycle" to listOf("bicycle", "bike", "cycle"),

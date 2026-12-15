@@ -71,7 +71,7 @@ class MemoryRulesTest {
 
     @Test fun thirdPerson() {
         val t = FactText.toThirdPerson("I think my cat likes me", "Sanjay")
-        assertEquals("Sanjay think Sanjay's cat likes Sanjay", t)
+        assertEquals("Sanjay thinks Sanjay's cat likes Sanjay", t)
         assertTrue(FactText.toThirdPerson("I'm tired", "Sanjay").startsWith("Sanjay is"))
     }
 

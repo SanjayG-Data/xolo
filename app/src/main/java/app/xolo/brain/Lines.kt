@@ -35,6 +35,22 @@ object Lines {
     fun pickedUp() = pick("pickedUp", listOf("Whoa, up we go!", "Hey, where are we going?", "Wheee, I'm flying!"))
     fun wokenByTouch() = pick("woken", listOf("Mm? I'm awake now.", "Oh, hi there!", "Hmm... hello, sleepy me!"))
 
+    // Phase 5c: things Xolo says because of your routine.
+    fun expecting(name: String = PetProfile.OWNER_NAME) =
+        pick("expecting", listOf("Is it time? $name usually comes soon!", "Ooh, $name should be here any minute!"))
+    fun worried(name: String = PetProfile.OWNER_NAME) =
+        pick("worried", listOf("Hmm, where is $name today?", "$name is late today. I hope everything is okay."))
+    fun welcomeLate(name: String = PetProfile.OWNER_NAME) =
+        pick("welcomeLate", listOf("There you are, $name! You're late today. I was a bit worried.", "Oh, $name, finally! I was starting to worry."))
+    fun stretch(minutes: Int, name: String = PetProfile.OWNER_NAME) =
+        pick("stretch", listOf(
+            "$name, you've been sitting for ${app.xolo.routine.Patterns.spokenMinutes(minutes / 15 * 15)}. Time to stretch!",
+            "Stretch break, $name! Stand up and wiggle a bit.",
+            "Hey $name, your back needs a break. Let's stretch!",
+        ))
+    fun bedtime(name: String = PetProfile.OWNER_NAME) =
+        pick("bedtime", listOf("It's really late, $name. Time for bed?", "$name, you're working so late. I'm sleepy, and you should sleep too!"))
+
     @Synchronized
     private fun pick(kind: String, options: List<String>): String {
         val choices = options.filter { it != last[kind] }.ifEmpty { options }

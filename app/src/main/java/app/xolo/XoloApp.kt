@@ -1,11 +1,18 @@
 package app.xolo
 
 import android.app.Application
+import app.xolo.body.BodyLink
 import app.xolo.brain.Behaviors
 import app.xolo.brain.ChatController
 import app.xolo.brain.MemoryContext
 import app.xolo.brain.PetBrain
 import app.xolo.brain.PetState
+import app.xolo.brain.Emotion
+import app.xolo.brain.PetProfile
+import app.xolo.llm.LlmStatus
+import app.xolo.system.Heat
+import app.xolo.system.PhoneHealth
+import app.xolo.system.SystemAlarms
 import app.xolo.brain.PromptBuilder
 import app.xolo.debug.CrashReporter
 import app.xolo.debug.XoloLog
@@ -15,6 +22,7 @@ import app.xolo.memory.EventKind
 import app.xolo.memory.Memory
 import app.xolo.memory.WhenLabel
 import app.xolo.models.ModelStore
+import app.xolo.routine.RoutineKeeper
 import app.xolo.skills.Skills
 import app.xolo.senses.BodySenses
 import app.xolo.senses.Eyesight
@@ -25,7 +33,10 @@ import app.xolo.speech.SpeechStore
 import app.xolo.speech.VoiceStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,7 +47,11 @@ import java.io.File
  * logging, crash reporting, the brain state machine, the language model, chat, voice and senses.
  */
 class XoloApp : Application() {
-    val appScope = MainScope()
+    /**
+     * Lives as long as the app. An error in one background task is logged instead of closing the
+     * whole app (it runs all day; one bad moment must not stop it).
+     */
+    val appScope = MainScope() + CoroutineExceptionHandler { _, e -> XoloLog.e("App", "background task failed", e) }
     lateinit var brain: PetBrain
         private set
     lateinit var models: ModelStore
@@ -63,6 +78,12 @@ class XoloApp : Application() {
         private set
     lateinit var skills: Skills
         private set
+    lateinit var routine: RoutineKeeper
+        private set
+    lateinit var health: PhoneHealth
+        private set
+    lateinit var bodyLink: BodyLink
+        private set
 
     private var loadJob: Job? = null
 
@@ -71,6 +92,8 @@ class XoloApp : Application() {
         XoloLog.init(this)
         CrashReporter.install(this)
         XoloLog.i("App", "start ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        PetProfile.load(this)
+        SystemAlarms.createChannels(this)
         brain = PetBrain(appScope)
         models = ModelStore(this)
         prompts = PromptBuilder(this)
@@ -83,19 +106,22 @@ class XoloApp : Application() {
         eyes = Eyesight(this)
         body = BodySenses(this)
         behaviors = Behaviors(appScope, this, brain, chat, speaker, ears, eyes, body, memory)
-        chat.memoryContext = {
+        chat.memoryContext = { said ->
             MemoryContext(
                 minutesSinceSeen = behaviors.minutesSinceSeen(),
                 cameraOn = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING,
+                about = routine.about(),
                 facts = memory.facts().take(MAX_FACTS_IN_PROMPT).map { it.text },
                 recentChats = memory.events(limit = 3, kind = EventKind.CHAT).map { "${WhenLabel.of(it.at)}: ${it.detail}" },
+                notes = routine.notesFor(said),
             )
         }
 
         // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
         val chime = Chime()
         skills = Skills(appScope, this, brain, chat, speaker, memory, chime, behaviors)
-        chat.skills = { text -> skills.handle(text) }
+        routine = RoutineKeeper(appScope, brain, chat, speaker, ears, behaviors, memory)
+        chat.skills = { text -> routine.handle(text) ?: skills.handle(text) }
         behaviors.onTapFirst = { skills.dismissAlarm() } // a tap stops a ringing timer or alarm
         ears.onListening = { skills.dismissAlarm(); brain.listening(); chime.listening() }
         ears.onGaveUp = {
@@ -112,8 +138,58 @@ class XoloApp : Application() {
                 .collect { ears.setMuted(it) }
         }
 
-        reloadBrain()
+        // Phase 6: when the phone gets warm or hot, Xolo does less (see HeatRules).
+        health = PhoneHealth(this, appScope)
+        appScope.launch {
+            var last = Heat.COOL
+            health.heat.collect { heat ->
+                eyes.setWarm(heat != Heat.COOL)
+                eyes.setHot(heat == Heat.HOT)
+                chat.shortReplies = heat != Heat.COOL
+                if (heat == Heat.HOT && last != Heat.HOT) {
+                    chat.stop()
+                    brain.overheat(true)
+                    if (brain.state.value.state != PetState.SLEEPING && speaker.isReady()) speaker.say(HOT_LINE)
+                } else if (heat != Heat.HOT && last == Heat.HOT) {
+                    brain.overheat(false)
+                    behaviors.express(COOL_LINE, Emotion.HAPPY)
+                }
+                last = heat
+            }
+        }
+
+        // Phase 7: the optional robot body follows your face and Xolo's feelings.
+        bodyLink = BodyLink(this, appScope, brain, eyes)
+        behaviors.onBody = { bodyLink.connected.value }
+
+        // The brain (about 2.5 GB) loads when Xolo is opened or runs in the background (see wakeUp),
+        // not when Android starts the app for a moment (after a restart, an update or an alarm).
         reloadVoice()
+        watchBrain()
+    }
+
+    private var brainStarted = false
+
+    /** Xolo is on screen or running in the background: load the brain if it isn't yet. */
+    fun wakeUp() {
+        if (brainStarted) return
+        brainStarted = true
+        reloadBrain()
+    }
+
+    /** If loading the brain failed (e.g. not enough memory right after start), try once more after 2 minutes. */
+    private fun watchBrain() {
+        appScope.launch {
+            var retried: String? = null
+            llm.status.collect { status ->
+                if (status is LlmStatus.Failed && retried != status.model) {
+                    retried = status.model
+                    XoloLog.w("App", "brain failed to load, trying again in 2 minutes")
+                    delay(120_000)
+                    if (llm.status.value is LlmStatus.Failed) reloadBrain()
+                } else if (status is LlmStatus.Ready) retried = null
+            }
+        }
     }
 
     /** (Re)loads the voice and the ears, e.g. after speech files were imported or deleted. */
@@ -129,7 +205,7 @@ class XoloApp : Application() {
     fun reloadBrain() {
         loadJob?.cancel()
         loadJob = appScope.launch {
-            chat.stop()
+            chat.stopAll() // nothing may still be using the old brain
             chat.resetConversation()
             val spec = models.active()
             if (spec == null) {
@@ -145,6 +221,8 @@ class XoloApp : Application() {
     private companion object {
         /** Facts beyond this many are left out of the prompt (Phase 5c picks the relevant ones). */
         const val MAX_FACTS_IN_PROMPT = 15
+        const val HOT_LINE = "Phew, I'm getting too hot. I'll rest my brain until I cool down."
+        const val COOL_LINE = "Ahh, much better!"
     }
 
     private suspend fun logRam(event: String) {

@@ -55,4 +55,11 @@ class TextForSpeechTest {
         assertEquals(emptyList<String>(), s.feed("The value is 3.5 degrees"))
         assertEquals(listOf("The value is 3.5 degrees today."), s.feed("The value is 3.5 degrees today. Nice"))
     }
+
+    @Test fun hugeNumbersDoNotCrash() {
+        // More than a Long can hold: read digit by digit instead of crashing the voice thread.
+        val out = TextForSpeech.prepare("It is 1,180,591,620,717,411,303,424.0 exactly")
+        assertEquals(true, out.startsWith("It is one one eight zero"))
+        assertEquals(true, TextForSpeech.prepare("the 99999999999999999999th time").contains("nine nine nine"))
+    }
 }

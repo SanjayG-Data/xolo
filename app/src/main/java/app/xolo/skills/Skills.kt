@@ -13,6 +13,7 @@ import app.xolo.memory.Memory
 import app.xolo.memory.StoredAlarm
 import app.xolo.speech.Chime
 import app.xolo.speech.Speaker
+import app.xolo.system.SystemAlarms
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDateTime
@@ -59,6 +62,10 @@ class Skills(
     private var stopwatchStart: Long? = null
     @Volatile private var alarms: List<StoredAlarm> = emptyList()
     @Volatile private var ringing: StoredAlarm? = null
+        set(value) { field = value; _isRinging.value = value != null }
+    private val _isRinging = MutableStateFlow(false)
+    /** True while a timer, alarm or reminder rings (the screen then shows over the lock screen). */
+    val isRinging: StateFlow<Boolean> = _isRinging.asStateFlow()
     /** What was stopped last and when: "Xolo, stop the timer" stops the ringing (the wake phrase already did). */
     @Volatile private var stopped: StoredAlarm? = null
     @Volatile private var stoppedAt = 0L
@@ -68,12 +75,19 @@ class Skills(
     /** Xolo asked "how long?" / "what time?" for this; the next answer fills it in. */
     @Volatile private var asking: Intent.SetAlarm? = null
     @Volatile private var askedAt = 0L
+    /** Xolo asked "which one?" to cancel; the next answer ("the 5 minute one", "all of them") picks it. */
+    @Volatile private var askingWhich: AlarmKind? = null
+    @Volatile private var askingWhichAny = false
+    @Volatile private var askedWhichAt = 0L
 
     private val _status = MutableStateFlow("")
     /** For the debug panel: what's set, running or ringing. */
     val status: StateFlow<String> = _status.asStateFlow()
 
-    private val stopRe = Regex("""\b(stop|ok|okay|enough|quiet|thanks|thank you|i'?m up|got it)\b""", RegexOption.IGNORE_CASE)
+    private val stopRe = Regex("""\b(stop|ok|okay|enough|quiet|thanks|thank you|i'?m up|i'?m awake|got it|shut up|be quiet|silence|alright)\b""", RegexOption.IGNORE_CASE)
+    private val snoozeRe = Regex("""\b(snooze|(?:\w+ )?more minutes?|a bit longer|later)\b""", RegexOption.IGNORE_CASE)
+    private val allRe = Regex("""\b(all|both|everything|all of them|every one)\b""", RegexOption.IGNORE_CASE)
+    private val noneRe = Regex("""^\W*(?:no|none|nope|never ?mind|nevermind|keep (?:them|it|both|all)|leave (?:them|it))\b""", RegexOption.IGNORE_CASE)
 
     private val stopVerb = Regex("""\b(stop|dismiss|silence|shut|turn (it )?off|switch (it )?off)\b""", RegexOption.IGNORE_CASE)
 
@@ -105,10 +119,29 @@ class Skills(
         // The answer to "how long?" / "what time?" ("five minutes", "at 7").
         val asked = asking?.takeIf { nowMs - askedAt < ASK_WINDOW_MS }
         asking = null
-        val intent = Intents.find(text, now)
-            ?: asked?.let { Intents.fill(it.kind, it.label, text, now) }
+        val whichPending = nowMs - askedWhichAt < ASK_WINDOW_MS && (askingWhich != null || askingWhichAny)
+        val whichKind = askingWhich
+        askingWhich = null; askingWhichAny = false
+        val found = Intents.find(text, now)
+        // The answer to "which one?": "the 5 minute one", "the 7 o'clock", "all of them", "never mind".
+        if (found == null && whichPending) {
+            if (noneRe.containsMatchIn(text)) return SkillOutcome("(Nothing was cancelled. Say okay.)", "Okay, I'll keep them.")
+            return cancel(Intent.CancelAlarms(whichKind, all = allRe.containsMatchIn(text), which = text.trim()), now)
+        }
+        val intent = found ?: asked?.let { Intents.fill(it.kind, it.label, text, now) }
         // "Stop" / "stop the timer" while it rings (or just after the wake phrase stopped it).
         val stopping = ringing ?: stopped?.takeIf { nowMs - stoppedAt < JUST_STOPPED_MS }
+        // "Snooze" / "five more minutes" while an alarm rings.
+        val ringingNow = ringing
+        if (ringingNow != null && snoozeRe.containsMatchIn(text) && intent !is Intent.SetAlarm) {
+            dismissAlarm()
+            stopped = null
+            val sec = TimeParse.duration(text)?.takeIf { it in 60..3600 } ?: SNOOZE_SECONDS
+            memory.addAlarm(nowMs + sec * 1000, ringingNow.kind, ringingNow.label, if (ringingNow.kind == AlarmKind.TIMER.name) sec else null)
+            reload()
+            val t = spoken(sec)
+            return SkillOutcome("(You snoozed the ${ringingNow.kind.lowercase()} for $t. Say so briefly.)", "Okay, $t more.")
+        }
         if (stopping != null) {
             val isStop = when (intent) {
                 null -> stopRe.containsMatchIn(text)
@@ -125,7 +158,7 @@ class Skills(
         }
         // During a game, everything that isn't another skill is a game move.
         if (intent == null && games.activeAt(nowMs) != null) {
-            games.move(text, owner, nowMs)?.let { return SkillOutcome(it, BRAIN_SLEEPY) }
+            games.move(text, owner, nowMs)?.let { return SkillOutcome(it, NO_BRAIN_FOR_GAMES) }
         }
         return when (intent) {
             null -> null
@@ -163,7 +196,7 @@ class Skills(
                     "($owner wants to play. Offer your three games: rock-paper-scissors, guess the number, and 20 questions.)",
                     "I can play rock-paper-scissors, guess the number, or 20 questions!",
                 )
-                else SkillOutcome(games.start(game, owner, nowMs), BRAIN_SLEEPY)
+                else SkillOutcome(games.start(game, owner, nowMs), NO_BRAIN_FOR_GAMES)
             }
         }
     }
@@ -180,7 +213,9 @@ class Skills(
             },
             "When?",
         )
-        val atMs = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        // A timer counts real seconds (a clock change during the night doesn't stretch it).
+        val atMs = i.seconds?.takeIf { i.kind == AlarmKind.TIMER }?.let { System.currentTimeMillis() + it * 1000 }
+            ?: at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         memory.addAlarm(atMs, i.kind.name, i.label, i.seconds)
         reload()
         val weekday = at.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
@@ -194,15 +229,15 @@ class Skills(
         return when (i.kind) {
             AlarmKind.TIMER -> {
                 val d = TimeParse.describe(i.seconds ?: 0)
-                SkillOutcome("(You set a $d timer. It rings at $clock. Confirm in a few words.)", "Timer set: $d.")
+                SkillOutcome("(You set a $d timer. It rings at $clock. Confirm in a few words.)", "Timer set for ${spoken(i.seconds ?: 0)}.")
             }
             AlarmKind.ALARM -> SkillOutcome(
                 "(You set an alarm for $clock $day${if (i.label.isNotBlank()) " to ${i.label} $owner" else ""}. Confirm in a few words.)",
-                "Alarm set for $clock.",
+                "Alarm set for ${clock12(at)} $day.",
             )
             AlarmKind.REMINDER -> SkillOutcome(
                 "(You will remind $owner at $clock $day${if (i.label.isNotBlank()) " to ${toYou(i.label)}" else ""}. Confirm in a few words.)",
-                "Okay, I'll remind you at $clock.",
+                "Okay, I'll remind you at ${clock12(at)} $day.",
             )
         }
     }
@@ -210,17 +245,26 @@ class Skills(
     private suspend fun cancel(c: Intent.CancelAlarms, now: LocalDateTime): SkillOutcome {
         val kind = c.kind
         val ofKind = alarms.filter { kind == null || it.kind == kind.name }
-        val picked = ofKind.filter { a ->
-            val k = runCatching { AlarmKind.valueOf(a.kind) }.getOrDefault(AlarmKind.ALARM)
-            Intents.matches(c.which, k, localTime(a.at), a.seconds, a.label, now)
+        var picked = when {
+            c.last -> listOfNotNull(ofKind.maxByOrNull { it.id }) // "cancel it", "the one I just set"
+            else -> ofKind.filter { a ->
+                val k = runCatching { AlarmKind.valueOf(a.kind) }.getOrDefault(AlarmKind.ALARM)
+                Intents.matches(c.which, k, localTime(a.at), a.seconds, a.label, now)
+            }
         }
+        // "cancel the pasta timer" with just one timer set: that one (as long as no other time was named).
+        if (picked.isEmpty() && ofKind.size == 1 && TimeParse.duration(c.which) == null &&
+            TimeParse.clockTime(c.which, now) == null && TimeParse.firstNumber(c.which) == null
+        ) picked = ofKind
         if (picked.isEmpty() && ofKind.isNotEmpty()) {
+            askingWhich = kind; askingWhichAny = kind == null; askedWhichAt = System.currentTimeMillis()
             val list = listText(kind, System.currentTimeMillis())
             return SkillOutcome("(None matches what $owner said. What is set: $list Ask which one to cancel. Nothing was cancelled.)", list)
         }
         // Several and you didn't say which: ask, don't guess (it could be tomorrow's wake-up alarm).
-        if (!c.all && c.which.isBlank() && picked.size > 1) {
+        if (!c.all && picked.size > 1) {
             val nowMs = System.currentTimeMillis()
+            askingWhich = kind; askingWhichAny = kind == null; askedWhichAt = nowMs
             return SkillOutcome(
                 "(There are ${picked.size}: ${listText(kind, nowMs)} Ask $owner which one to cancel, or 'all of them'. Nothing was cancelled yet.)",
                 "Which one? ${listText(kind, nowMs)}",
@@ -248,21 +292,40 @@ class Skills(
         }
     }
 
-    private suspend fun reload() { alarms = memory.alarms() }
+    private suspend fun reload() {
+        alarms = memory.alarms()
+        // Phase 6: Android's alarm clock wakes Xolo for the next one, even if it was stopped.
+        // Only future ones: one that is already due is handled by the loop here (else Android would
+        // fire again every few seconds while something else is still ringing).
+        val now = System.currentTimeMillis()
+        SystemAlarms.schedule(appContext, alarms.filter { it.at > now }.minOfOrNull { it.at })
+    }
+
+    /** Android's alarm clock went off (or the phone restarted): check right away. */
+    fun checkNow() {
+        scope.launch {
+            try { reload(); checkAlarms(); updateStatus() } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                XoloLog.e(TAG, "alarm check failed", e)
+            }
+        }
+    }
 
     private fun localTime(ms: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
 
-    private suspend fun checkAlarms() {
-        if (ringing != null) return
+    /** The alarm loop and Android's alarm clock can both check at once: only one at a time, so nothing rings twice. */
+    private val checkLock = Mutex()
+
+    private suspend fun checkAlarms() = checkLock.withLock {
+        if (ringing != null) return@withLock
         val now = System.currentTimeMillis()
-        val due = alarms.firstOrNull { it.at <= now } ?: return
+        val due = alarms.firstOrNull { it.at <= now } ?: return@withLock
         memory.deleteAlarm(due.id)
         reload()
         if (now - due.at > MISSED_MS) {
             XoloLog.w(TAG, "missed a ${due.kind.lowercase()} (Xolo wasn't running when it was due)")
             missed += due
             tellMissed()
-            return
+            return@withLock
         }
         ring(due)
     }
@@ -298,22 +361,23 @@ class Skills(
     private fun ring(a: StoredAlarm) {
         ringing = a
         XoloLog.i(TAG, "ringing: ${a.kind.lowercase()}")
+        SystemAlarms.showRinging(appContext, ringText(a))
         scope.launch {
             var waited = 0
             while (chat.ui.value.busy && waited < 20_000) { delay(250); waited += 250 } // let a reply finish
             if (brain.state.value.state == PetState.SLEEPING) behaviors.wakeFor("alarm")
-            repeat(RINGS) {
+            // A wake-up alarm keeps going for up to 10 minutes; timers and reminders ring a few times.
+            repeat(if (a.kind == AlarmKind.ALARM.name) ALARM_RINGS else RINGS) { n ->
                 if (ringing !== a) return@launch
                 brain.react(Emotion.EXCITED, 10_000)
                 chime.alarm()
                 delay(1_200)
                 if (ringing !== a) return@launch
-                speaker.say(ringText(a))
-                speaker.finish()
+                if (n < RINGS) { speaker.say(ringText(a)); speaker.finish() } // after that, just the tune
                 var w = 0
                 while (w < RING_GAP_MS && ringing === a) { delay(250); w += 250 }
             }
-            if (ringing === a) { ringing = null; brain.calm() }
+            if (ringing === a) { ringing = null; brain.calm(); SystemAlarms.hideRinging(appContext) }
         }
     }
 
@@ -323,6 +387,7 @@ class Skills(
         ringing = null
         stopped = a
         stoppedAt = System.currentTimeMillis()
+        SystemAlarms.hideRinging(appContext)
         speaker.stop()
         brain.calm()
         XoloLog.i(TAG, "${a.kind.lowercase()} stopped")
@@ -367,11 +432,21 @@ class Skills(
     private companion object {
         const val TAG = "Skills"
         const val RINGS = 4
+        const val ALARM_RINGS = 36 // about 10 minutes (each ring + 15 s gap)
         const val RING_GAP_MS = 15_000
         const val MISSED_MS = 30 * 60_000L
         const val JUST_STOPPED_MS = 20_000L
         const val ASK_WINDOW_MS = 60_000L
-        const val BRAIN_SLEEPY = "My brain is still waking up. Ask me again in a moment!"
+        const val NO_BRAIN_FOR_GAMES = "I need my brain for games, and it isn't ready right now. Timers and alarms still work!"
+        const val SNOOZE_SECONDS = 9 * 60L
+
+        /** "6 pm", "7:30 am" (read aloud more naturally than "18:00"). */
+        fun clock12(t: LocalDateTime): String {
+            val h = t.hour % 12
+            val hh = if (h == 0) 12 else h
+            val ampm = if (t.hour < 12) "am" else "pm"
+            return if (t.minute == 0) "$hh $ampm" else "$hh:%02d $ampm".format(t.minute)
+        }
 
         /** "2 minutes 13 seconds" */
         fun spoken(sec: Long): String {

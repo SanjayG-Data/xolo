@@ -6,17 +6,11 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Names used in the prompt. Phase 6 adds a setup wizard to change them. */
-object PetProfile {
-    const val PET_NAME = "Xolo"
-    const val OWNER_NAME = "Sanjay"
-}
-
 /** What Xolo remembers, added to every message (kept short: it costs context). */
 data class MemoryContext(
     /** 0 = you are here now; null = unknown (camera off or never seen). */
     val minutesSinceSeen: Int? = null,
-    /** The "about you" profile (Phase 5c); empty until then. */
+    /** The "about you" profile and your routine (Phase 5c); empty until Xolo has learned some. */
     val about: String = "",
     /** Things you asked Xolo to remember, newest first. */
     val facts: List<String> = emptyList(),
@@ -28,6 +22,8 @@ data class MemoryContext(
     val couldNotSave: Boolean = false,
     /** Is the camera watching right now (on, allowed, not paused)? */
     val cameraOn: Boolean = true,
+    /** Pieces of your imported notes that match this message. */
+    val notes: List<String> = emptyList(),
 )
 
 /**
@@ -86,6 +82,11 @@ class PromptBuilder(context: Context) {
             if (memory.recentChats.isNotEmpty()) {
                 append(" Earlier conversations: ")
                 append(memory.recentChats.joinToString("; "))
+                append(".")
+            }
+            if (memory.notes.isNotEmpty()) {
+                append(" Maybe useful, ")
+                append(memory.notes.joinToString("; "))
                 append(".")
             }
             memory.justSaved?.let { append(" You just saved this to your memory: '$it'. Say you will remember it.") }

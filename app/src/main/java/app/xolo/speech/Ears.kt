@@ -21,7 +21,9 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig
 import com.k2fsa.sherpa.onnx.Vad
 import com.k2fsa.sherpa.onnx.VadModelConfig
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -191,8 +193,34 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                 _detail.value = e.message ?: e.javaClass.simpleName
                 _mode.value = EarsMode.FAILED
                 releaseModels()
+                scheduleRetry()
             }
         }
+    }
+
+    private var failures = 0
+    private var lastFailureAt = 0L
+
+    /**
+     * A microphone or model error (e.g. Android's audio service restarted, or not enough memory
+     * while the brain loads): try again after 5 s, 30 s, then every 5 minutes.
+     */
+    private fun scheduleRetry() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastFailureAt > 10 * 60_000L) failures = 0 // it worked for a while: start again
+        lastFailureAt = now
+        val wait = RETRY_MS[failures.coerceAtMost(RETRY_MS.lastIndex)]
+        failures++
+        XoloLog.i(TAG, "trying the ears again in ${wait / 1000} s")
+        scope.launch(Dispatchers.Main) {
+            delay(wait)
+            if (_mode.value == EarsMode.FAILED) refresh()
+        }
+    }
+
+    /** Called when Xolo comes on screen: a failed microphone gets another try straight away. */
+    fun retryIfFailed() {
+        if (_mode.value == EarsMode.FAILED) refresh()
     }
 
     private fun loadModels() {
@@ -640,6 +668,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         private const val UNMUTE_DELAY_MS = 300L
         /** Wake-word threshold per sensitivity level 1..5 (lower = triggers more easily). */
         val THRESHOLDS = floatArrayOf(0.40f, 0.32f, 0.25f, 0.18f, 0.12f)
+        private val RETRY_MS = longArrayOf(5_000, 30_000, 300_000)
 
         /** Any wake phrase (and how speech-to-text tends to spell "Xolo") at the start of the text. */
         private val wakeWordRe = Regex(

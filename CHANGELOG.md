@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.1: production review and QA
+- Stability: the ears retry after a failure (5 s, 30 s, then every 5 minutes); the brain can
+  no longer be loaded, unloaded and asked at the same time; long chats start a fresh
+  conversation (with a summary) instead of overflowing; very long numbers no longer crash the
+  voice; the camera retries after a failure; the brain loads when Xolo is opened, not at boot.
+- Privacy: nothing is copied to Google backups or a new phone; logs no longer contain names,
+  times or what you said; Xolo's own memory skips "facts" that look like instructions.
+- Battery: notes search is pre-indexed and runs off the main thread; huge note imports are
+  capped; the body's pan servo rests when still.
+- Understanding (478 test phrases, all passing): "no wait, make it 10 minutes", "a couple
+  of minutes", "set a timer for 5", "how long until my timer?", "cancel it", "cancel the
+  last alarm", "bedtime", "I quit" in games, "absolutely not", "I like X" → "Sanjay likes X";
+  alarms at "6 tomorrow" mean 6 am; timers longer than a day and reminders over a year
+  ahead are refused.
+- Alarms: "which one?" answers ("the first", "both", "never mind"); "snooze" (9 minutes);
+  an alarm rings for about 10 minutes, speaking only the first few times; the tune uses the
+  alarm volume.
+- Screens: Models asks before deleting and keeps importing past a bad file; Memory explains
+  what "Forget everything" deletes and why a restore failed; after two refusals Xolo opens
+  its Android settings page; a first-start hint shows when the brain or voice is missing.
+- README: direct download links for the brain files; more troubleshooting.
+
+## 0.1 (Phase 7): robot body
+- Firmware for an ESP32-S3 (`firmware/xolo_body`): a Bluetooth Low Energy service that
+  drives two servos on a pan-tilt stand, with smooth eased movement, turning toward your
+  face, and gestures for each emotion (nod, shake, droop, sway). Servos rest when still.
+- CI compiles it (arduino-cli 1.6.0, arduino-esp32 3.3.13, ESP32Servo 3.2.1) and adds
+  `xolo-body-<version>.bin` to every release; flash it from Chrome with Espressif's web flasher.
+- App: debug panel → Robot body (Find and connect, Forget, Nod/Shake/Happy tests). It sends
+  your face position at most 10 times a second and Xolo's emotions, and reconnects by itself.
+- docs/BODY.md: parts list, wiring (servos on their own 5 V supply), flashing, fixes.
+- Review fixes (phases 6 and 7): no crash on first start before permissions are given; an
+  alarm that fires while Android had closed Xolo keeps the app awake until it has rung; a
+  ringing alarm shows Xolo over the lock screen; switching off "keep running" no longer
+  turns off the senses while you look at Xolo; a hot Xolo can still fall asleep and no longer
+  gets stuck listening; the body turns toward you (not away), reconnects when Bluetooth
+  comes back on, and retries a failed setup. docs/PHONE_TEST.md: one checklist for everything.
+
+## 0.1 (Phase 6): background, alarms, heat, setup
+- Runs in the background: a foreground service keeps the ears and eyes working with the
+  screen off or another app open (a quiet "Xolo is awake" notification shows). Setting:
+  debug panel → Phone. Fewer camera frames while the screen is off.
+- Timers, alarms and reminders are handed to Android's alarm clock, so they ring even if
+  Android closed Xolo, and again after a restart. A notification with **Stop** shows while
+  something rings.
+- Phone heat: warm = fewer camera frames and shorter replies; hot = sweaty face, camera off,
+  no thinking ("I'm too hot to think right now"), then "Ahh, much better!".
+- First-start setup page: names, wake phrase, language, permissions, a phone check that
+  suggests a brain model, and the brain and voice files.
+- The pet's and owner's names are settings now (were fixed in the code).
+- About screen with the version and every license. Optional home-screen mode.
+- The brain reloads once by itself if loading failed.
+- docs/SOAK_TEST.md (24-hour checklist) and a troubleshooting table in the README.
+
+## 0.1 (Phase 5c): routine, diary and notes
+- Xolo works out your routine from its log (plain code): usual start and finish time on
+  weekdays and at weekends, and how long you usually sit. It asks once before saving a
+  habit ("You usually start around 9:05 on weekdays, right?"); a yes saves it as a
+  "noticed" fact.
+- Nightly diary: while asleep at night, Xolo writes a few lines about your day. Once a
+  week it turns the diaries into an "about you" profile (about 250 words) that goes into
+  every chat. Both are on the Memory screen (with Delete / Forget the profile).
+- Routine behaviour: excited around your usual arrival time, a bit worried when you're an
+  hour late (and "you're late today" when you arrive), a stretch nudge after 90 minutes
+  of sitting, and "time for bed" when you work an hour past your usual finish.
+- "Tell me about my week": days at the desk, hours, late days, earliest start, latest
+  finish, longest sitting.
+- Imported notes: Memory screen → Import notes… (text or Markdown, up to 1 MB each).
+  They're split into pieces and searched with simple word matching; the best one or two
+  matching pieces go into the prompt.
+- Xolo may ask about things coming up from earlier chats ("How did the exam go?").
+
 ## 0.1 (Phase 5b fixes): code review + QA
 - Privacy: a conversation with any turn while the privacy switch was on is never summarised;
   "Forget everything" also drops a pending summary and pending reminders; a failed restore

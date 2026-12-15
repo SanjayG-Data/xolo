@@ -113,6 +113,24 @@ class Behaviors(
     /** Something important (an alarm) needs Xolo awake. */
     fun wakeFor(why: String) = wakeUp(why)
 
+    /** Phase 5c: a different greeting (e.g. "you're late today"), or null for the usual one. */
+    var greetingOverride: () -> String? = { null }
+    /** Phase 5c: called a moment after a greeting (e.g. to ask about a habit). */
+    var afterGreeting: () -> Unit = {}
+
+    /** When you sat down (wall-clock ms) if the camera sees you're here now, else null. */
+    fun sittingSince(): Long? = if (eyes.canSee()) presence.sittingSince else null
+
+    /** Say a line with a feeling (routine nudges). Skipped while Xolo talks, listens or sleeps. */
+    fun express(line: String, emotion: Emotion, holdMs: Long = 6_000): Boolean {
+        val s = brain.state.value.state
+        if (s != PetState.IDLE && s != PetState.REACTING) return false
+        if (chat.ui.value.busy) return false
+        brain.react(emotion, holdMs)
+        say(line, force = true)
+        return true
+    }
+
     /** Checked first on every tap; returns true if it used the tap (e.g. to stop a ringing alarm). */
     var onTapFirst: () -> Boolean = { false }
 
@@ -181,8 +199,12 @@ class Behaviors(
 
     // ---- Body ----
 
+    /** Phase 7: true while the robot body holds the phone (its own moves are not "picked up" or "shaken"). */
+    var onBody: () -> Boolean = { false }
+
     private fun onMotion(e: MotionEvent) {
         val s = brain.state.value.state
+        if (onBody() && (e == MotionEvent.PICKED_UP || e == MotionEvent.SHAKEN)) return
         when (e) {
             MotionEvent.SHAKEN -> {
                 if (s == PetState.THINKING || s == PetState.SPEAKING) chat.stop()
@@ -215,7 +237,7 @@ class Behaviors(
             coverJob = scope.launch {
                 delay(COVERED_MS)
                 val s = brain.state.value.state
-                if (s == PetState.IDLE || s == PetState.REACTING) goToSleep(SleepReason.COVERED)
+                if (s == PetState.IDLE || s == PetState.REACTING || s == PetState.OVERHEATED) goToSleep(SleepReason.COVERED)
             }
         } else if (reason() == SleepReason.COVERED) {
             if (isNight()) sleepReason = SleepReason.NIGHT // at night it stays asleep
@@ -240,7 +262,7 @@ class Behaviors(
         lastFaceAt = now
         if (!faceVisible) {
             faceVisible = true
-            XoloLog.i(TAG, "face seen (away ${away / 60_000} min, size %.2f)".format(face.size))
+            XoloLog.v(TAG) { "face seen (away ${away / 60_000} min, size %.2f)".format(face.size) }
             if (away >= AWAY_MS) maybeGreet()
         }
     }
@@ -259,7 +281,11 @@ class Behaviors(
         lastGreetAt = now
         XoloLog.i(TAG, "greeting")
         brain.react(if (Random.nextBoolean()) Emotion.HAPPY else Emotion.EXCITED, 6_000)
-        say(Lines.greeting(LocalTime.now().hour), force = true)
+        say(greetingOverride() ?: Lines.greeting(LocalTime.now().hour), force = true)
+        scope.launch {
+            delay(4_000)
+            afterGreeting()
+        }
     }
 
     /** Camera only when it can be useful: not asleep at night, not covered, not face-down. */
@@ -287,7 +313,7 @@ class Behaviors(
         val resumed = if (watching && !wasWatching) presence.resume(System.currentTimeMillis()) else null
         wasWatching = watching
         if (watching) ((resumed ?: presence.tick(System.currentTimeMillis())) as? PresenceTracker.Change.Left)?.let { l ->
-            XoloLog.i(TAG, "you left (stayed ${l.minutes} min)")
+            XoloLog.v(TAG) { "you left (stayed ${l.minutes} min)" }
             scope.launch { memory.logEvent(EventKind.LEFT, "stayed ${l.minutes} min", minutes = l.minutes, at = l.at) }
         }
         val night = isNight()
@@ -302,7 +328,7 @@ class Behaviors(
         // Nobody around: interactions always count; a face counts only in the daytime.
         val touchedAgo = now - snap.lastInteractionAt
         val aloneFor = if (night) touchedAgo else minOf(touchedAgo, now - lastFaceAt)
-        if (snap.state == PetState.IDLE) {
+        if (snap.state == PetState.IDLE || snap.state == PetState.OVERHEATED) {
             when {
                 night && aloneFor >= NIGHT_IDLE_MS -> goToSleep(SleepReason.NIGHT)
                 !night && aloneFor >= SLEEP_AFTER_MS -> goToSleep(SleepReason.BORED)

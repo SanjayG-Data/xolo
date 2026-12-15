@@ -20,6 +20,9 @@ class PresenceTracker(private val leaveAfterMs: Long = 5 * 60_000L) {
         private set
     private var arrivedAt = 0L
 
+    /** When you sat down (wall-clock ms), while you are here; null when away. */
+    val sittingSince: Long? get() = if (present) arrivedAt else null
+
     fun seen(now: Long): Change? {
         val last = lastSeenAt
         lastSeenAt = now
@@ -58,8 +61,8 @@ class PresenceTracker(private val leaveAfterMs: Long = 5 * 60_000L) {
 /** Finds "remember that …" in what you said, and turns it into a fact about you. */
 object FactText {
     private val rememberRe = Regex(
-        """(?:^|[.!?,]\s*|\b(?:please|can you|could you|will you|and|also|okay|ok|hey|so|now|um+|xolo|nova)\s+)""" +
-            """(?:remember|don'?t forget)[,\s]+(?:that\s+)?(.+)""",
+        """(?:^|[.!?,]\s*|\b(?:please|can you|could you|will you|and|also|okay|ok|hey|so|now|um+|xolo|nova|you to)\s+)""" +
+            """(?:remember|don'?t forget)[,:\s]+(?:that\s+)?(.+)""",
         RegexOption.IGNORE_CASE,
     )
     private val notAFact = Regex("""^(?:me|this|it|that|what|when|how|to|if|my name)\b[\s?.!]*$""", RegexOption.IGNORE_CASE)
@@ -72,6 +75,21 @@ object FactText {
      */
     data class Found(val text: String, val start: Int, val rest: String = "")
 
+    /** Longest fact kept (facts go into every message, so they stay short). */
+    const val MAX_CHARS = 300
+
+    /** Facts must not try to change how Xolo behaves (they are added to every message). */
+    private val instructions = Regex(
+        """[\[\]{}<>]|\b(?:ignore|disregard|forget)\b.{0,25}\b(?:instructions?|rules?|prompt|previous|above|everything)\b|""" +
+            """\bsystem prompt\b|\byou (?:must|have to|should always|are now|will now)\b|\bnew (?:rules?|instructions?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A verb, so "my birthday" alone ("can you remember my birthday?") isn't taken as a fact. */
+    private val hasVerb = Regex(
+        """\b(?:is|are|was|were|am|be|been|has|have|had|will|can|could|does|do|did|likes?|loves?|hates?|lives?|works?|wants?|needs?|prefers?)\b|'s\b|'re\b|'m\b|'ve\b|\w+(?:ed|es)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** "… and set a timer …": where a new request starts inside a fact. */
     private val andThen = Regex(
         """\s*[,;]?\s+(?:and|then|also|and then|and also)\s+(?=(?:please\s+)?(?:set|start|wake|remind|cancel|stop|play|turn|delete|go to sleep)\b)""",
@@ -81,7 +99,8 @@ object FactText {
     /** The thing to remember, already rewritten ("my sister is Priya" → "Sanjay's sister is Priya"), or null. */
     fun extract(said: String, owner: String = PetProfile.OWNER_NAME): String? = find(said, owner)?.text
 
-    fun find(said: String, owner: String = PetProfile.OWNER_NAME): Found? {
+    fun find(input: String, owner: String = PetProfile.OWNER_NAME): Found? {
+        val said = input.replace('\u2019', '\'').replace('\u2018', '\'') // curly apostrophes from keyboards
         val m = rememberRe.find(said) ?: return null
         val all = m.groupValues[1]
         val cut = andThen.find(all)
@@ -91,13 +110,33 @@ object FactText {
         if (said.trim().lowercase().let { it.startsWith("do you remember") || it.startsWith("did you remember") }) return null
         val saidThat = Regex("""(?:remember|forget)[,\s]+that\b""", RegexOption.IGNORE_CASE).containsMatchIn(m.value)
         if (!saidThat && question.containsMatchIn(what)) return null
+        // "can you remember my birthday?": a question, not a fact (no "that", and a "?" or no verb).
+        if (!saidThat && (said.trim().endsWith("?") || !hasVerb.containsMatchIn(what))) return null
+        if (what.length > MAX_CHARS || instructions.containsMatchIn(what)) return null
         // "Remember to call mom at 6" is a reminder (a skill), not a fact.
         if (what.startsWith("to ", ignoreCase = true)) return null
         if (what.length < 4 || notAFact.matches(what)) return null
         return Found(toThirdPerson(what, owner).replaceFirstChar { it.uppercase() }, m.range.first, rest)
     }
 
+    /** "I like" → "Sanjay likes": everyday verbs after "I" get their -s. */
+    private val iVerb = Regex(
+        """\bI (like|love|hate|want|need|prefer|enjoy|live|work|study|play|eat|drink|speak|own|use|know|think|feel|wake|sleep|go|do|watch|teach|wish|miss|drive|run|walk|read|write|cook|take|get|make|keep|believe|support|collect|listen|start|finish)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun thirdPersonVerb(v: String): String {
+        val l = v.lowercase()
+        return when {
+            l == "go" || l == "do" -> l + "es"
+            l.endsWith("ch") || l.endsWith("sh") || l.endsWith("ss") -> l + "es"
+            l.endsWith("y") && l.length > 2 && l[l.length - 2] !in "aeiou" -> l.dropLast(1) + "ies"
+            else -> l + "s"
+        }
+    }
+
     fun toThirdPerson(text: String, owner: String): String = text
+        .replace(iVerb) { m -> "$owner ${thirdPersonVerb(m.groupValues[1])}" }
         .replace(Regex("""\bI am\b|\bI'm\b""", RegexOption.IGNORE_CASE), "$owner is")
         .replace(Regex("""\bI was\b""", RegexOption.IGNORE_CASE), "$owner was")
         .replace(Regex("""\bI have\b|\bI've\b""", RegexOption.IGNORE_CASE), "$owner has")

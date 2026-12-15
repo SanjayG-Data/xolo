@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.xolo.XoloApp
+import app.xolo.brain.PetProfile
 import app.xolo.debug.XoloLog
+import app.xolo.routine.NotesSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +78,40 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) restoreFrom = uri
     }
+    val diary by produceState(emptyList<DiaryEntry>(), changes) { value = memory.diary() }
+    val notes by produceState(emptyList<NotePiece>(), changes) { value = memory.notes() }
+    val profile by produceState("", changes) { value = memory.getValue("about_profile").orEmpty() }
+    val routineText = app.routine.routine.describe(PetProfile.OWNER_NAME)
+    val importNotes = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            var files = 0
+            var failed = 0
+            var full = false
+            // All notes together stay under a limit, so searching them stays quick.
+            var total = runCatching { memory.notes().sumOf { it.text.length.toLong() } }.getOrDefault(0L)
+            for (uri in uris) {
+                try {
+                    val (title, pieces) = withContext(Dispatchers.Default) {
+                        val (t, text) = readNote(context, uri)
+                        t to NotesSearch.split(text)
+                    }
+                    if (pieces.isEmpty()) { failed++; continue }
+                    val size = pieces.sumOf { it.length.toLong() }
+                    if (total + size > MAX_ALL_NOTES_CHARS) { full = true; continue }
+                    memory.addNote(title, pieces)
+                    total += size
+                    files++
+                } catch (e: Throwable) {
+                    XoloLog.w("Memory", "note import failed: ${e.javaClass.simpleName}")
+                    failed++
+                }
+            }
+            message = "Imported $files note${if (files != 1) "s" else ""}." +
+                (if (failed > 0) " $failed file${if (failed != 1) "s" else ""} could not be read (text files only, up to 1 MB)." else "") +
+                (if (full) " Notes are full (about 3 MB of text in all): delete some notes first." else "")
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0B0E11)).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -100,16 +136,52 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
             OutlinedButton(onClick = { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
                 Text("Restore…")
             }
+            OutlinedButton(onClick = { importNotes.launch(arrayOf("text/*", "application/octet-stream")) }) { Text("Import notes…") }
             OutlinedButton(onClick = { confirmForget = true }) { Text("Forget everything", color = Color(0xFFFF8A80)) }
         }
         message?.let { Text(it, fontSize = 13.sp, color = Color(0xFFA8F7FF)) }
+
+        Text("About you", style = MaterialTheme.typography.titleMedium)
+        Text(
+            listOf(profile, routineText).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank {
+                "Nothing learned yet. After a few days Xolo knows your routine, and after a few nights it writes a profile from its diary."
+            },
+            fontSize = 14.sp,
+        )
+        if (profile.isNotBlank()) {
+            TextButton(onClick = { scope.launch { memory.setValue("about_profile", null); memory.setValue("about_profile_updated", null) } }) {
+                Text("Forget the profile", color = Color(0xFFFF8A80))
+            }
+        }
+
+        val byTitle = notes.groupBy { it.title }
+        Text("Your notes (${byTitle.size})", style = MaterialTheme.typography.titleMedium)
+        if (byTitle.isEmpty()) {
+            Text("None. Import text or Markdown files (schedule, to-do list, things about you); Xolo searches them when they're relevant.",
+                fontSize = 13.sp, color = Color(0xFFB0BEC5))
+        }
+        byTitle.forEach { (title, pieces) ->
+            Item(text = title, sub = "${pieces.sumOf { it.text.length }} characters · ${WhenLabel.of(pieces.first().at)}") {
+                scope.launch { memory.deleteNote(title) }
+            }
+        }
+
+        Text("Diary (${diary.size})", style = MaterialTheme.typography.titleMedium)
+        if (diary.isEmpty()) {
+            Text("Xolo writes a few lines about your day while it sleeps at night.", fontSize = 13.sp, color = Color(0xFFB0BEC5))
+        }
+        diary.forEach { d ->
+            Item(text = d.text, sub = d.day) { scope.launch { memory.deleteDiary(d.id) } }
+        }
 
         Text("Things you asked me to remember (${facts.size})", style = MaterialTheme.typography.titleMedium)
         if (facts.isEmpty()) {
             Text("Nothing yet. Say \"Remember that …\".", fontSize = 13.sp, color = Color(0xFFB0BEC5))
         }
         facts.forEach { f ->
-            Item(text = f.text, sub = WhenLabel.of(f.at)) { scope.launch { memory.deleteFact(f.id) } }
+            Item(text = f.text, sub = WhenLabel.of(f.at) + if (f.source == "noticed") " · noticed by Xolo" else "") {
+                scope.launch { memory.deleteFact(f.id) }
+            }
         }
 
         Text("What happened (${events.size})", style = MaterialTheme.typography.titleMedium)
@@ -130,7 +202,13 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmForget = false },
             title = { Text("Forget everything?") },
-            text = { Text("Xolo will forget every fact and event. This can't be undone (unless you made a backup).") },
+            text = {
+                Text(
+                    "Xolo will forget everything it knows: facts, the arrive/leave log, chat summaries, the diary, " +
+                        "the \"about you\" profile, imported notes, and all timers, alarms and reminders. " +
+                        "This can't be undone (unless you made a backup).",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmForget = false
@@ -174,7 +252,13 @@ fun MemoryScreen(app: XoloApp, onBack: () -> Unit) {
                         } catch (e: Throwable) {
                             // Only the kind of error: the message could contain the whole backup file.
                             XoloLog.w("Memory", "restore failed: ${e.javaClass.simpleName}")
-                            "Restore failed: this file is not a Xolo memory backup (or it is damaged). Nothing was changed."
+                            val why = when (e.message) {
+                                "This backup was made by a newer Xolo." -> "it was made by a newer Xolo (update this one first)"
+                                "This backup is empty." -> "the backup is empty"
+                                "too big" -> "the file is too big (over 10 MB)"
+                                else -> "this file is not a Xolo memory backup (or it is damaged)"
+                            }
+                            "Restore failed: $why. Nothing was changed."
                         }
                     }
                 }) { Text("Restore") }
@@ -197,3 +281,28 @@ private fun Item(text: String, sub: String, onDelete: () -> Unit) {
 
 /** A real backup is a few hundred kB at most; bigger files are refused (they could run the phone out of memory). */
 private const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
+
+/** Reads an imported note: its file name (as the title) and its text (up to 1 MB). */
+private fun readNote(context: android.content.Context, uri: Uri): Pair<String, String> {
+    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        ?.substringBeforeLast('.')?.take(80)
+        ?: "Note"
+    val text = context.contentResolver.openInputStream(uri)!!.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(32 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            require(out.size() <= MAX_NOTE_BYTES) { "too big" }
+        }
+        out.toString(Charsets.UTF_8.name())
+    }
+    // A binary file (a picture, a PDF) is not a note.
+    require(text.count { it == '\u0000' || it == '\uFFFD' } < maxOf(10, text.length / 50)) { "not text" }
+    return name to text
+}
+
+private const val MAX_NOTE_BYTES = 1024 * 1024
+private const val MAX_ALL_NOTES_CHARS = 3_000_000L

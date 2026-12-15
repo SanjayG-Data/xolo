@@ -18,7 +18,7 @@ sealed interface Intent {
      * [kind] null = any kind. [all] = "cancel all my timers" / "cancel everything".
      * [which] = what you said about which one ("the 7 o'clock alarm", "the 5 minute timer"): matched with [matches].
      */
-    data class CancelAlarms(val kind: AlarmKind?, val all: Boolean = false, val which: String = "") : Intent
+    data class CancelAlarms(val kind: AlarmKind?, val all: Boolean = false, val which: String = "", val last: Boolean = false) : Intent
     data class ListAlarms(val kind: AlarmKind?) : Intent
     data object StopwatchStart : Intent
     data object StopwatchStop : Intent
@@ -52,6 +52,18 @@ object Intents {
             """|\b(?:do i have|have i got|is there|are there|how many|anything set)\b""",
     )
     private val timeLeft = re("""\bhow (much|long)\b.*\b(left|remaining|to go)\b""")
+    /** "how long until my alarm", "how much longer on the timer", "is my alarm set", "did you set the alarm". */
+    private val status = re(
+        """\bhow (?:much|long)\b.{0,25}\b(?:until|till|before|longer)\b|^\W*(?:$FILLER[,\s]+)*(?:is|are|did you set|have you set)\s+(?:my|the|an?|any)\s+$KIND\b(?:\s+(?:set|on|still on|running|going))?\W*$""",
+    )
+    /** "cancel it", "never mind, cancel that": the one just set. */
+    private val cancelIt = re(
+        """^\W*(?:(?:$FILLER|never ?mind|nevermind|oh|actually|wait|no)[,\s]+)*(?:cancel|delete|remove|scrap|undo|forget)\s+(?:it|that|this|that one|this one)\W*$""",
+    )
+    /** "don't set an alarm", "no need to start a timer". */
+    private val dontSet = re("""\b(?:don'?t|do not|no need to|never mind|nevermind)\b.{0,12}\b(?:set|start|make|add|create)\b""")
+    /** "the alarm I just set", "the last one": the newest. */
+    private val newest = re("""\b(?:just set|i (?:just )?set|you (?:just )?set|last|latest|newest|most recent|recent)\b""")
     private val startsWithSet = re("""^\W*(?:$FILLER[,\s]+)*(?:set|start|make|create|add|put|wake me|remind me)\b""")
     private val setVerb = re("""\b(?:set|start|make|create|add|put|need|want|give me|schedule|new)\b""")
     private val timer = re("""\btimer\b""")
@@ -65,17 +77,22 @@ object Intents {
     private val stopwatch = re("""\bstop ?watch\b""")
     private val sleep = re(
         """(?:^|[,.!?]\s*|\b$FILLER\s+)(?:go (?:back )?to sleep|go to bed|sleep now|take a nap|have a nap)\b""" +
+            """|^\W*(?:$FILLER[,\s]+)*(?:it'?s |its )?(?:time (?:to|for) (?:sleep|bed)|bed ?time)\W*$""" +
             """|^\W*(?:$FILLER[,\s]+)*good ?night\b""",
     )
     private val howAreYou = re(
         """\bhow(?: are|'re| r) (?:you|u)(?:\s+(?:doing|feeling|today|now|xolo|nova|buddy|friend|my friend))*\s*(?:[?.!,]|$)""" +
-            """|\bhow(?: are)? (?:you|u) doing\b|\bhow do you feel\b|\bhow('s| is) it going\b|\bare you (ok|okay|alright)\b|\bhow are things\b""",
+            """|\bhow(?: are)? (?:you|u) doing\b|\bhow do you feel\b(?!\s+(?:about|when|if|like))|\bhow('s| is) it going\b|\bare you (ok|okay|alright)\b|\bhow are things\b""",
     )
     private val play = re("""\b(play|let's play|lets play|wanna play|want to play)\b""")
     private val rps = re("""\b(?:rock|stone)\b.*\bpaper\b|\bpaper\b.*\bscissors?\b""")
     private val guess = re("""\bguess(?:ing)? (?:the |a |my )?number\b|\bnumber (?:guessing )?game\b|\bguessing game\b""")
     private val twenty = re("""\b(20|twenty) questions\b""")
-    private val aGame = re("""\b(?:play|let's play|lets play)\b.{0,25}?\b(?:a game|some game|any game|games|something|with me|with you)\b""")
+    // The play word starts the sentence or follows "let's / can we / want to": "is it used to play games?" isn't a request.
+    private val aGame = re(
+        """(?:^\W*(?:$FILLER[,\s]+)*|\b(?:let'?s|lets|can we|could we|shall we|want to|wanna|do you want to)\s+)play\b.{0,25}?\b(?:a game|some game|any game|games|something|with me|with you)\b""" +
+            """|^\W*(?:$FILLER[,\s]+)*(?:do you )?(?:wanna|want to) play\W*$""",
+    )
 
     /** "my alarm is set for 7", "the timer went off": talking about one, not asking for one. */
     private val aboutOne = re("""^\W*(?:$FILLER[,\s]+)*(?:my|the|your|that) $KIND (?:is|was|went|has|had|did|didn'?t|rang|goes|keeps)\b""")
@@ -86,12 +103,18 @@ object Intents {
         if (aboutOne.containsMatchIn(s)) return null
 
         if (cancelAll.containsMatchIn(s)) return Intent.CancelAlarms(kind, all = true)
+        if (cancelIt.containsMatchIn(s)) return Intent.CancelAlarms(null, last = true)
         if (kind != null && cancel.containsMatchIn(s)) {
-            return Intent.CancelAlarms(kind, all = allWord.containsMatchIn(s), which = whichPart(s))
+            val which = whichPart(s)
+            return if (newest.containsMatchIn(which)) Intent.CancelAlarms(kind, last = true)
+            else Intent.CancelAlarms(kind, all = allWord.containsMatchIn(s), which = which)
         }
-        if (kind != null && listQuestion.containsMatchIn(s) && !startsWithSet.containsMatchIn(s) || timeLeft.containsMatchIn(s)) {
+        if (kind != null && (status.containsMatchIn(s) || listQuestion.containsMatchIn(s) && !startsWithSet.containsMatchIn(s)) ||
+            timeLeft.containsMatchIn(s)
+        ) {
             return Intent.ListAlarms(kind)
         }
+        if (kind != null && dontSet.containsMatchIn(s)) return null
         if (stopwatch.containsMatchIn(s)) {
             val rest = s.replace(stopwatch, "")
             return when {
@@ -101,20 +124,21 @@ object Intents {
             }
         }
         if (remind.containsMatchIn(s)) {
-            val sec = durationFromNow(s)
+            // "set a timer for 5 minutes and remind me to stir" = a reminder in 5 minutes.
+            val sec = durationFromNow(s) ?: if (timer.containsMatchIn(s)) TimeParse.duration(s) else null
             val at = sec?.let { now.plusSeconds(it) } ?: TimeParse.clockTime(s, now)
             if (at == null && remindQuestion.containsMatchIn(s)) return null // "remind me what my sister's name is"
             return Intent.SetAlarm(AlarmKind.REMINDER, at, sec, reminderLabel(s))
         }
         if (timer.containsMatchIn(s)) {
-            val sec = TimeParse.duration(s)
+            val sec = TimeParse.duration(s)?.takeIf { it <= MAX_TIMER_SECONDS } // longer: Xolo asks again
             // "the timer was loud" is just talk: a timer needs a length or a "set" word.
-            if (sec == null && !setVerb.containsMatchIn(s)) return null
+            if (sec == null && !setVerb.containsMatchIn(s) && TimeParse.duration(s) == null) return null
             return Intent.SetAlarm(AlarmKind.TIMER, sec?.let { now.plusSeconds(it) }, sec, "")
         }
         val wake = wakeMe.containsMatchIn(s)
         if (wake || alarm.containsMatchIn(s)) {
-            val clock = TimeParse.clockTime(s, now, wakeUp = wake)
+            val clock = TimeParse.clockTime(s, now, wakeUp = wake, alarm = true)
             // "set an alarm for 20 minutes" means 20 minutes from now (when there's no clock time).
             val sec = durationFromNow(s) ?: if (clock == null) TimeParse.duration(s) else null
             val at = sec?.let { now.plusSeconds(it) } ?: clock
@@ -142,15 +166,28 @@ object Intents {
     fun fill(kind: AlarmKind, label: String, text: String, now: LocalDateTime = LocalDateTime.now()): Intent.SetAlarm? {
         val s = text.trim()
         val sec = durationFromNow(s) ?: TimeParse.duration(s)
-        if (kind == AlarmKind.TIMER) return sec?.let { Intent.SetAlarm(kind, now.plusSeconds(it), it, label) }
+            // "how long?" → "um, 10": a bare number for a timer means minutes
+            ?: if (kind == AlarmKind.TIMER) bareNumber(s)?.takeIf { it in 1..999 }?.let { it * 60L } else null
+        if (kind == AlarmKind.TIMER) return sec?.takeIf { it <= MAX_TIMER_SECONDS }?.let { Intent.SetAlarm(kind, now.plusSeconds(it), it, label) }
         if (sec != null) return Intent.SetAlarm(kind, now.plusSeconds(sec), sec, label)
         val wake = label == "wake up"
-        val at = TimeParse.clockTime(s, now, wake)
-            // just a number: "six", "6 30"
-            ?: TimeParse.normalize(s).takeIf { re("""^\W*\d{1,2}(?:[ :.]\d{2})?\W*$""").matches(it) }
-                ?.let { TimeParse.clockTime("at ${it.trim().trimEnd('.', '!', '?')}", now, wake) }
+        val isAlarm = kind == AlarmKind.ALARM
+        val at = TimeParse.clockTime(s, now, wake, isAlarm)
+            // just a number: "six", "6 30", "um, 7"
+            ?: TimeParse.normalize(stripFiller(s)).takeIf { re("""^\W*\d{1,2}(?:[ :.]\d{2})?\W*$""").matches(it) }
+                ?.let { TimeParse.clockTime("at ${it.trim().trimEnd('.', '!', '?')}", now, wake, isAlarm) }
         return at?.let { Intent.SetAlarm(kind, it, null, label) }
     }
+
+    /** The longest timer (a day); for longer, set an alarm or a reminder. */
+    const val MAX_TIMER_SECONDS = 24L * 3600
+
+    private val fillerStart = re("""^\W*(?:$FILLER[,\s]+)+""")
+    private fun stripFiller(s: String) = s.replace(fillerStart, "")
+
+    /** "um, 10" → 10 (only a number, nothing else). */
+    private fun bareNumber(s: String): Long? =
+        re("""^\W*(\d{1,3})\W*$""").find(TimeParse.normalize(stripFiller(s)))?.groupValues?.get(1)?.toLongOrNull()
 
     /**
      * Does a stored timer/alarm/reminder match what you said about it ("the 7 o'clock alarm", "the 5 minute timer",
@@ -158,12 +195,22 @@ object Intents {
      */
     fun matches(which: String, kind: AlarmKind, at: LocalDateTime, seconds: Long?, label: String, now: LocalDateTime): Boolean {
         if (which.isBlank()) return true
+        val w = which.lowercase()
+        // Parts of the day and days: "my morning alarm", "tomorrow's alarm", "tonight's reminder".
+        when {
+            Regex("""\bmorning\b""").containsMatchIn(w) && at.hour in 4..11 -> return true
+            Regex("""\bafternoon\b""").containsMatchIn(w) && at.hour in 12..17 -> return true
+            Regex("""\b(?:evening|tonight)""").containsMatchIn(w) && at.hour in 17..23 -> return true
+            Regex("""\btomorrow""").containsMatchIn(w) && at.toLocalDate() == now.toLocalDate().plusDays(1) -> return true
+            Regex("""\btoday""").containsMatchIn(w) && at.toLocalDate() == now.toLocalDate() -> return true
+        }
         val sec = TimeParse.duration(which)
         if (kind == AlarmKind.TIMER && sec != null) return seconds == sec
         val clock = TimeParse.clockTime(which, now) ?: TimeParse.clockTime("at $which", now)
         if (clock != null && kind != AlarmKind.TIMER) {
             return clock.minute == at.minute && (clock.hour % 12 == at.hour % 12)
         }
+        if (Regex("""\b(?:morning|afternoon|evening|tonight|tomorrow|today)""").containsMatchIn(w)) return false
         val words = which.lowercase().split(Regex("""\W+""")).filter { it.length > 2 && it !in SMALL_WORDS }
         if (words.isEmpty()) return true
         val l = label.lowercase()
@@ -179,6 +226,8 @@ object Intents {
     /** "cancel the reminder about mom" → "about mom"; "delete my 7 o'clock alarm" → "my 7 o'clock". */
     private fun whichPart(s: String): String =
         s.replace(re("""^.*?\b(?:cancel|delete|remove|clear|stop|kill|dismiss|turn off|switch off|get rid of|scrap|forget about)\b"""), "")
+            // "cancel the alarm and set a new one for 8": the new request is not part of "which".
+            .replace(re("""\s*,?\s*\b(?:and|then)\s+(?:please\s+)?(?:set|make|start|add|create|put)\b.*$"""), "")
             .replace(re("""\b(?:the|all|every|both|please|my|it|that|this|now|turn|switch|off|$KIND)\b"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim().trimEnd('.', '!', '?').trim()
