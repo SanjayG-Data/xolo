@@ -94,7 +94,7 @@ class Eyesight(context: Context) {
     @Volatile private var countSince = SystemClock.elapsedRealtime()
     @Volatile private var count = 0
 
-    /** Called by the screen: the camera may only run while Xolo is on screen (until Phase 6). */
+    /** The screen, or the background service (Phase 6), owns the camera while it runs. */
     fun attach(lifecycleOwner: LifecycleOwner, displayRotation: Int) {
         owner = lifecycleOwner
         rotation = displayRotation
@@ -134,16 +134,35 @@ class Eyesight(context: Context) {
         update()
     }
 
+    private var slow = false
+    private var warm = false
+    private var screenOff = false
+    private var hot = false
+
     /** Fewer frames while Xolo dozes (it only needs to notice you coming back). */
-    fun setSlow(slow: Boolean) { frameGapMs = if (slow) SLOW_GAP_MS else FAST_GAP_MS }
+    fun setSlow(on: Boolean) { slow = on; updateGap() }
+
+    /** Phase 6: fewer frames when the phone is warm, or while the face isn't on screen. */
+    fun setWarm(on: Boolean) { warm = on; updateGap() }
+    fun setScreenOff(on: Boolean) { screenOff = on; updateGap() }
+
+    /** Phase 6: the phone is hot: no face detection at all until it cools down. */
+    fun setHot(on: Boolean) {
+        if (on == hot) return
+        hot = on
+        XoloLog.i(TAG, if (on) "paused: the phone is hot" else "phone cooled down")
+        update()
+    }
+
+    private fun updateGap() { frameGapMs = if (slow || warm || screenOff) SLOW_GAP_MS else FAST_GAP_MS }
 
     private fun update() {
-        val run = enabled && permitted && !privacy && wanted && owner != null
+        val run = enabled && permitted && !privacy && wanted && !hot && owner != null
         when {
             !enabled -> _mode.value = EyesMode.OFF
             !permitted -> _mode.value = EyesMode.NO_PERMISSION
             privacy -> _mode.value = EyesMode.PRIVACY
-            !wanted -> _mode.value = EyesMode.RESTING
+            !wanted || hot -> _mode.value = EyesMode.RESTING
         }
         if (run && !bound) bind() else if (!run && bound) unbind()
         if (!run) { _face.value = null; _fps.value = 0f }

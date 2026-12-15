@@ -13,6 +13,7 @@ import app.xolo.memory.Memory
 import app.xolo.memory.StoredAlarm
 import app.xolo.speech.Chime
 import app.xolo.speech.Speaker
+import app.xolo.system.SystemAlarms
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDateTime
@@ -248,21 +251,37 @@ class Skills(
         }
     }
 
-    private suspend fun reload() { alarms = memory.alarms() }
+    private suspend fun reload() {
+        alarms = memory.alarms()
+        // Phase 6: Android's alarm clock wakes Xolo for the next one, even if it was stopped.
+        SystemAlarms.schedule(appContext, alarms.minOfOrNull { it.at })
+    }
+
+    /** Android's alarm clock went off (or the phone restarted): check right away. */
+    fun checkNow() {
+        scope.launch {
+            try { reload(); checkAlarms(); updateStatus() } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                XoloLog.e(TAG, "alarm check failed", e)
+            }
+        }
+    }
 
     private fun localTime(ms: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault())
 
-    private suspend fun checkAlarms() {
-        if (ringing != null) return
+    /** The alarm loop and Android's alarm clock can both check at once: only one at a time, so nothing rings twice. */
+    private val checkLock = Mutex()
+
+    private suspend fun checkAlarms() = checkLock.withLock {
+        if (ringing != null) return@withLock
         val now = System.currentTimeMillis()
-        val due = alarms.firstOrNull { it.at <= now } ?: return
+        val due = alarms.firstOrNull { it.at <= now } ?: return@withLock
         memory.deleteAlarm(due.id)
         reload()
         if (now - due.at > MISSED_MS) {
             XoloLog.w(TAG, "missed a ${due.kind.lowercase()} (Xolo wasn't running when it was due)")
             missed += due
             tellMissed()
-            return
+            return@withLock
         }
         ring(due)
     }
@@ -298,6 +317,7 @@ class Skills(
     private fun ring(a: StoredAlarm) {
         ringing = a
         XoloLog.i(TAG, "ringing: ${a.kind.lowercase()}")
+        SystemAlarms.showRinging(appContext, ringText(a))
         scope.launch {
             var waited = 0
             while (chat.ui.value.busy && waited < 20_000) { delay(250); waited += 250 } // let a reply finish
@@ -313,7 +333,7 @@ class Skills(
                 var w = 0
                 while (w < RING_GAP_MS && ringing === a) { delay(250); w += 250 }
             }
-            if (ringing === a) { ringing = null; brain.calm() }
+            if (ringing === a) { ringing = null; brain.calm(); SystemAlarms.hideRinging(appContext) }
         }
     }
 
@@ -323,6 +343,7 @@ class Skills(
         ringing = null
         stopped = a
         stoppedAt = System.currentTimeMillis()
+        SystemAlarms.hideRinging(appContext)
         speaker.stop()
         brain.calm()
         XoloLog.i(TAG, "${a.kind.lowercase()} stopped")

@@ -41,6 +41,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -56,7 +57,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.xolo.system.XoloService
+import app.xolo.setup.AboutScreen
+import app.xolo.setup.SetupScreen
+import app.xolo.setup.Setup
 import app.xolo.brain.PetSnapshot
 import app.xolo.brain.PetState
 import app.xolo.debug.CrashReporter
@@ -80,6 +86,11 @@ private const val OVERLAY_AUTO_CLOSE_MS = 120_000L
 class MainActivity : ComponentActivity() {
     /** Shows Android's "Allow Xolo to ...?" questions (set up inside setContent). */
     private var askPermissions: (List<String>) -> Unit = {}
+    /** Goes up each time Android's permission question was answered (the setup screen watches it). */
+    val permissionsChanged = mutableIntStateOf(0)
+
+    /** Asks Android for these permissions (those already given are skipped). */
+    fun ask(permissions: List<String>) = askPermissions(permissions.filterNot(::granted))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,13 +108,15 @@ class MainActivity : ComponentActivity() {
                 // Microphone and camera permissions: asked once per start, when needed but not allowed.
                 val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                     updatePermissions()
+                    permissionsChanged.intValue++
                 }
                 askPermissions = { perms -> if (perms.isNotEmpty()) permLauncher.launch(perms.toTypedArray()) }
                 val earsMode by app.ears.mode.collectAsStateWithLifecycle()
                 val eyesMode by app.eyes.mode.collectAsStateWithLifecycle()
                 var askedMic by rememberSaveable { mutableStateOf(false) }
                 var askedCamera by rememberSaveable { mutableStateOf(false) }
-                LaunchedEffect(earsMode, eyesMode) {
+                LaunchedEffect(earsMode, eyesMode, screen) {
+                    if (screen == Screen.SETUP) return@LaunchedEffect // the setup screen asks itself
                     val need = buildList {
                         if (earsMode == EarsMode.NO_PERMISSION && !askedMic) { askedMic = true; add(Manifest.permission.RECORD_AUDIO) }
                         if (eyesMode == EyesMode.NO_PERMISSION && !askedCamera) { askedCamera = true; add(Manifest.permission.CAMERA) }
@@ -111,7 +124,7 @@ class MainActivity : ComponentActivity() {
                     askPermissions(need)
                 }
                 var overlayOpen by rememberSaveable { mutableStateOf(false) }
-                var screen by rememberSaveable { mutableStateOf(Screen.FACE) }
+                var screen by rememberSaveable { mutableStateOf(if (Setup.done(this)) Screen.FACE else Screen.SETUP) }
                 BackHandler(enabled = screen != Screen.FACE) { screen = Screen.FACE }
                 var crashText by remember { mutableStateOf(CrashReporter.pending(this)) }
 
@@ -143,17 +156,21 @@ class MainActivity : ComponentActivity() {
                         MemoryScreen(app) { screen = Screen.FACE }
                     } else if (screen == Screen.PROMPT) {
                         PromptEditorScreen(app.prompts, app.chat) { screen = Screen.FACE }
+                    } else if (screen == Screen.SETUP) {
+                        SetupScreen(app, this@MainActivity, onOpenModels = { screen = Screen.MODELS }) { screen = Screen.FACE }
+                    } else if (screen == Screen.ABOUT) {
+                        AboutScreen { screen = Screen.FACE }
                     } else if (!overlayOpen) {
                         FaceArea(snap, app, Modifier.fillMaxSize())
                     } else if (landscape) {
                         Row(Modifier.fillMaxSize()) {
                             FaceArea(snap, app, Modifier.weight(0.45f).fillMaxHeight())
-                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, { screen = Screen.MEMORY }, Modifier.weight(0.55f).fillMaxHeight())
+                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, { screen = Screen.MEMORY }, { screen = Screen.SETUP }, { screen = Screen.ABOUT }, Modifier.weight(0.55f).fillMaxHeight())
                         }
                     } else {
                         Column(Modifier.fillMaxSize()) {
                             FaceArea(snap, app, Modifier.weight(0.4f).fillMaxWidth())
-                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, { screen = Screen.MEMORY }, Modifier.weight(0.6f).fillMaxWidth())
+                            DebugOverlay(snap, app, { overlayOpen = false }, { screen = Screen.MODELS }, { screen = Screen.PROMPT }, { screen = Screen.MEMORY }, { screen = Screen.SETUP }, { screen = Screen.ABOUT }, Modifier.weight(0.6f).fillMaxWidth())
                         }
                     }
 
@@ -205,18 +222,26 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as XoloApp
         updatePermissions()
-        // Android only lets an app use the microphone and camera while it is on screen (until
-        // Phase 6 adds a background service), so the ears and eyes pause when Xolo is not visible.
-        app.ears.setForeground(true)
-        app.eyes.attach(this, display?.rotation ?: 0)
-        app.body.start()
+        app.eyes.setScreenOff(false)
+        // Phase 6: the background service keeps the ears and eyes working when Xolo is not on screen.
+        // Android only lets it start while Xolo is visible, so it is (re)started here.
+        XoloService.start(this)
+        if (!XoloService.running.value) {
+            app.ears.setForeground(true)
+            app.eyes.attach(this, display?.rotation ?: 0)
+            app.body.start()
+        }
     }
 
     override fun onStop() {
         val app = application as XoloApp
-        app.ears.setForeground(false)
-        app.eyes.detach()
-        app.body.stop()
+        if (XoloService.running.value) {
+            app.eyes.setScreenOff(true) // fewer camera frames while nobody can see the face
+        } else {
+            app.ears.setForeground(false)
+            app.eyes.detach()
+            app.body.stop()
+        }
         super.onStop()
     }
 
@@ -225,12 +250,19 @@ class MainActivity : ComponentActivity() {
         (application as XoloApp).eyes.setDisplayRotation(display?.rotation ?: 0)
     }
 
-    private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     private fun updatePermissions() {
         val app = application as XoloApp
         app.ears.setPermission(granted(Manifest.permission.RECORD_AUDIO))
         app.eyes.setPermission(granted(Manifest.permission.CAMERA))
+        // A permission given just now: the background service may now have something to keep running.
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) XoloService.start(this)
+    }
+
+    /** Asks for permission to show notifications (the ringing alarm and "Xolo is awake"). */
+    fun askNotificationPermission() {
+        if (!granted(Manifest.permission.POST_NOTIFICATIONS)) askPermissions(listOf(Manifest.permission.POST_NOTIFICATIONS))
     }
 
     /** Asks for the microphone (used by the debug overlay when the ears are switched on). */
@@ -262,7 +294,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { FACE, MODELS, PROMPT, MEMORY }
+private enum class Screen { FACE, MODELS, PROMPT, MEMORY, SETUP, ABOUT }
 
 /**
  * The face, plus touch. A tap: wakes Xolo, stops it talking or listening, or surprises it

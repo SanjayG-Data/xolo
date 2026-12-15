@@ -31,6 +31,29 @@ class PetBrain(private val scope: CoroutineScope) {
 
     private var reactionJob: Job? = null
 
+    /** Phase 6: the phone is hot. Xolo shows a sweaty face and its brain rests. */
+    @Volatile var hot = false
+        private set
+
+    fun overheat(on: Boolean) {
+        if (on == hot) return
+        hot = on
+        reactionJob?.cancel()
+        XoloLog.i(TAG, if (on) "overheated" else "cooled down")
+        _state.update {
+            if (on && it.state == PetState.SLEEPING) it // keeps sleeping; it wakes up sweaty
+            else if (on) it.copy(state = PetState.OVERHEATED, emotion = Emotion.OVERHEATED)
+            else if (it.state == PetState.OVERHEATED) it.copy(state = PetState.IDLE, emotion = mood)
+            else it
+        }
+    }
+
+    /** Where Xolo goes when nothing else is happening: idle, or overheated while hot. */
+    private fun rest(s: PetSnapshot, touched: Boolean = false): PetSnapshot {
+        val base = if (hot) s.copy(state = PetState.OVERHEATED, emotion = Emotion.OVERHEATED) else s.copy(state = PetState.IDLE, emotion = mood)
+        return if (touched) base.copy(lastInteractionAt = now()) else base
+    }
+
     /** The resting emotion when nothing else is going on (sleepy at night or in the dark). */
     var mood: Emotion = Emotion.NEUTRAL
         private set
@@ -51,7 +74,7 @@ class PetBrain(private val scope: CoroutineScope) {
         XoloLog.i(TAG, "react ${emotion.tag}")
         reactionJob = scope.launch {
             delay(holdMs)
-            _state.update { it.copy(state = PetState.IDLE, emotion = mood) }
+            _state.update { rest(it) }
         }
     }
 
@@ -63,9 +86,7 @@ class PetBrain(private val scope: CoroutineScope) {
 
     fun wake() {
         reactionJob?.cancel()
-        _state.update {
-            it.copy(state = PetState.IDLE, emotion = mood, lastInteractionAt = now())
-        }
+        _state.update { rest(it, touched = true) }
         XoloLog.i(TAG, "wake")
     }
 
@@ -95,7 +116,7 @@ class PetBrain(private val scope: CoroutineScope) {
     /** Back to a calm, neutral idle (e.g. a reply was stopped). */
     fun calm() {
         reactionJob?.cancel()
-        _state.update { it.copy(state = PetState.IDLE, emotion = mood, lastInteractionAt = now()) }
+        _state.update { rest(it, touched = true) }
     }
 
     /** Someone touched or used the app: keeps the screen bright for a while. */

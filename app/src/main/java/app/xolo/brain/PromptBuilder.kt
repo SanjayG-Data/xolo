@@ -6,12 +6,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Names used in the prompt. Phase 6 adds a setup wizard to change them. */
-object PetProfile {
-    const val PET_NAME = "Xolo"
-    const val OWNER_NAME = "Sanjay"
-}
-
 /** What Xolo remembers, added to every message (kept short: it costs context). */
 data class MemoryContext(
     /** 0 = you are here now; null = unknown (camera off or never seen). */

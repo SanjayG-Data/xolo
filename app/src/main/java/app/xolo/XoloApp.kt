@@ -6,6 +6,12 @@ import app.xolo.brain.ChatController
 import app.xolo.brain.MemoryContext
 import app.xolo.brain.PetBrain
 import app.xolo.brain.PetState
+import app.xolo.brain.Emotion
+import app.xolo.brain.PetProfile
+import app.xolo.llm.LlmStatus
+import app.xolo.system.Heat
+import app.xolo.system.PhoneHealth
+import app.xolo.system.SystemAlarms
 import app.xolo.brain.PromptBuilder
 import app.xolo.debug.CrashReporter
 import app.xolo.debug.XoloLog
@@ -27,6 +33,7 @@ import app.xolo.speech.VoiceStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +73,8 @@ class XoloApp : Application() {
         private set
     lateinit var routine: RoutineKeeper
         private set
+    lateinit var health: PhoneHealth
+        private set
 
     private var loadJob: Job? = null
 
@@ -74,6 +83,8 @@ class XoloApp : Application() {
         XoloLog.init(this)
         CrashReporter.install(this)
         XoloLog.i("App", "start ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        PetProfile.load(this)
+        SystemAlarms.createChannels(this)
         brain = PetBrain(appScope)
         models = ModelStore(this)
         prompts = PromptBuilder(this)
@@ -118,8 +129,44 @@ class XoloApp : Application() {
                 .collect { ears.setMuted(it) }
         }
 
+        // Phase 6: when the phone gets warm or hot, Xolo does less (see HeatRules).
+        health = PhoneHealth(this, appScope)
+        appScope.launch {
+            var last = Heat.COOL
+            health.heat.collect { heat ->
+                eyes.setWarm(heat != Heat.COOL)
+                eyes.setHot(heat == Heat.HOT)
+                chat.shortReplies = heat != Heat.COOL
+                if (heat == Heat.HOT && last != Heat.HOT) {
+                    chat.stop()
+                    brain.overheat(true)
+                    if (brain.state.value.state != PetState.SLEEPING && speaker.isReady()) speaker.say(HOT_LINE)
+                } else if (heat != Heat.HOT && last == Heat.HOT) {
+                    brain.overheat(false)
+                    behaviors.express(COOL_LINE, Emotion.HAPPY)
+                }
+                last = heat
+            }
+        }
+
         reloadBrain()
         reloadVoice()
+        watchBrain()
+    }
+
+    /** If loading the brain failed (e.g. not enough memory right after start), try once more after 2 minutes. */
+    private fun watchBrain() {
+        appScope.launch {
+            var retried: String? = null
+            llm.status.collect { status ->
+                if (status is LlmStatus.Failed && retried != status.model) {
+                    retried = status.model
+                    XoloLog.w("App", "brain failed to load, trying again in 2 minutes")
+                    delay(120_000)
+                    if (llm.status.value is LlmStatus.Failed) reloadBrain()
+                } else if (status is LlmStatus.Ready) retried = null
+            }
+        }
     }
 
     /** (Re)loads the voice and the ears, e.g. after speech files were imported or deleted. */
@@ -151,6 +198,8 @@ class XoloApp : Application() {
     private companion object {
         /** Facts beyond this many are left out of the prompt (Phase 5c picks the relevant ones). */
         const val MAX_FACTS_IN_PROMPT = 15
+        const val HOT_LINE = "Phew, I'm getting too hot. I'll rest my brain until I cool down."
+        const val COOL_LINE = "Ahh, much better!"
     }
 
     private suspend fun logRam(event: String) {

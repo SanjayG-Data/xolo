@@ -84,10 +84,14 @@ class ChatController(
         needsNewConversation = true
     }
 
+    /** Phase 6: the phone is warm, so replies are kept short (less work for the chip). */
+    @Volatile var shortReplies = false
+        set(value) { if (field != value) { field = value; needsNewConversation = true } }
+
     fun send(text: String, heard: Utterance? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
-        if (llm.status.value !is LlmStatus.Ready) {
+        if (llm.status.value !is LlmStatus.Ready || brain.hot) {
             // Skills still work without the brain (said in plain words).
             job = scope.launch {
                 val found = FactText.find(clean)
@@ -96,6 +100,11 @@ class ChatController(
                     val saved = runCatching { memory.addFact(found.text) }.getOrDefault(false)
                     SkillOutcome("", if (saved) "Okay, I'll remember that." else "My privacy switch is on, so I can't save that.")
                 } else runCatching { skills(clean) }.getOrNull()
+                if (outcome == null && brain.hot) {
+                    _ui.value = ChatUi(userText = clean, reply = HOT_REPLY)
+                    if (speaker.isReady()) { speaker.say(HOT_REPLY); speaker.finish() }
+                    return@launch
+                }
                 if (outcome == null) {
                     _ui.value = ChatUi(userText = clean, error = "The brain is not loaded yet (see Brain models).")
                     brain.react(Emotion.SAD, 3_000)
@@ -130,7 +139,7 @@ class ChatController(
             try {
                 val now = SystemClock.elapsedRealtime()
                 if (needsNewConversation || turns >= MAX_TURNS || now - lastTurnAt > FORGET_AFTER_MS) {
-                    llm.newConversation(prompts.systemPrompt(), MAX_REPLY_TOKENS)
+                    llm.newConversation(prompts.systemPrompt(), if (shortReplies) SHORT_REPLY_TOKENS else MAX_REPLY_TOKENS)
                     needsNewConversation = false
                     turns = 0
                     hadPrivateTurn = false
@@ -211,6 +220,7 @@ class ChatController(
         val wait = if (turns >= MAX_TURNS) 0L else SUMMARY_AFTER_MS
         summaryJob = scope.launch {
             delay(wait)
+            while (brain.hot) delay(60_000) // no extra work while the phone is hot
             if (turns == 0 || hadPrivateTurn || memory.privacy.value) return@launch
             val owner = PetProfile.OWNER_NAME
             val text = StringBuilder()
@@ -244,7 +254,7 @@ class ChatController(
      * not loaded, or if you start talking meanwhile (your message cancels it).
      */
     suspend fun sideTask(system: String, prompt: String, maxTokens: Int): String? {
-        if (llm.status.value !is LlmStatus.Ready || _ui.value.busy || job?.isActive == true ||
+        if (llm.status.value !is LlmStatus.Ready || brain.hot || _ui.value.busy || job?.isActive == true ||
             summaryJob?.isActive == true
         ) return null
         val result = CompletableDeferred<String?>()
@@ -278,6 +288,8 @@ class ChatController(
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
         const val MAX_REPLY_TOKENS = 200
+        const val SHORT_REPLY_TOKENS = 100
+        const val HOT_REPLY = "I'm too hot to think right now. Let me cool down for a bit!"
         const val SUMMARY_AFTER_MS = 5 * 60_000L
     }
 }
