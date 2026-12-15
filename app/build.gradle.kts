@@ -59,6 +59,17 @@ android {
 }
 
 dependencies {
+    // Security floors for libraries that other libraries bring into the app (Dependabot alerts).
+    // Gradle picks at least these versions; nothing in Xolo uses them directly.
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            because("GHSA-xxph-c9ww-hj94: memory blow-up when deserializing CompactHashMap/Set")
+        }
+        implementation("org.apache.commons:commons-lang3:3.18.0") {
+            because("GHSA-j288-q9x7-2f5v: uncontrolled recursion on long inputs")
+        }
+    }
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
