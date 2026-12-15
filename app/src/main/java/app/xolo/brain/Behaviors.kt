@@ -113,6 +113,24 @@ class Behaviors(
     /** Something important (an alarm) needs Xolo awake. */
     fun wakeFor(why: String) = wakeUp(why)
 
+    /** Phase 5c: a different greeting (e.g. "you're late today"), or null for the usual one. */
+    var greetingOverride: () -> String? = { null }
+    /** Phase 5c: called a moment after a greeting (e.g. to ask about a habit). */
+    var afterGreeting: () -> Unit = {}
+
+    /** When you sat down (wall-clock ms) if the camera sees you're here now, else null. */
+    fun sittingSince(): Long? = if (eyes.canSee()) presence.sittingSince else null
+
+    /** Say a line with a feeling (routine nudges). Skipped while Xolo talks, listens or sleeps. */
+    fun express(line: String, emotion: Emotion, holdMs: Long = 6_000): Boolean {
+        val s = brain.state.value.state
+        if (s != PetState.IDLE && s != PetState.REACTING) return false
+        if (chat.ui.value.busy) return false
+        brain.react(emotion, holdMs)
+        say(line, force = true)
+        return true
+    }
+
     /** Checked first on every tap; returns true if it used the tap (e.g. to stop a ringing alarm). */
     var onTapFirst: () -> Boolean = { false }
 
@@ -259,7 +277,11 @@ class Behaviors(
         lastGreetAt = now
         XoloLog.i(TAG, "greeting")
         brain.react(if (Random.nextBoolean()) Emotion.HAPPY else Emotion.EXCITED, 6_000)
-        say(Lines.greeting(LocalTime.now().hour), force = true)
+        say(greetingOverride() ?: Lines.greeting(LocalTime.now().hour), force = true)
+        scope.launch {
+            delay(4_000)
+            afterGreeting()
+        }
     }
 
     /** Camera only when it can be useful: not asleep at night, not covered, not face-down. */

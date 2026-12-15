@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1 (Phase 5c): routine, diary and notes
+- Xolo works out your routine from its log (plain code): usual start and finish time on
+  weekdays and at weekends, and how long you usually sit. It asks once before saving a
+  habit ("You usually start around 9:05 on weekdays, right?"); a yes saves it as a
+  "noticed" fact.
+- Nightly diary: while asleep at night, Xolo writes a few lines about your day. Once a
+  week it turns the diaries into an "about you" profile (about 250 words) that goes into
+  every chat. Both are on the Memory screen (with Delete / Forget the profile).
+- Routine behaviour: excited around your usual arrival time, a bit worried when you're an
+  hour late (and "you're late today" when you arrive), a stretch nudge after 90 minutes
+  of sitting, and "time for bed" when you work an hour past your usual finish.
+- "Tell me about my week": days at the desk, hours, late days, earliest start, latest
+  finish, longest sitting.
+- Imported notes: Memory screen → Import notes… (text or Markdown, up to 1 MB each).
+  They're split into pieces and searched with simple word matching; the best one or two
+  matching pieces go into the prompt.
+- Xolo may ask about things coming up from earlier chats ("How did the exam go?").
+
 ## 0.1 (Phase 5b fixes): code review + QA
 - Privacy: a conversation with any turn while the privacy switch was on is never summarised;
   "Forget everything" also drops a pending summary and pending reminders; a failed restore

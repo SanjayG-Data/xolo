@@ -20,6 +20,9 @@ class PresenceTracker(private val leaveAfterMs: Long = 5 * 60_000L) {
         private set
     private var arrivedAt = 0L
 
+    /** When you sat down (wall-clock ms), while you are here; null when away. */
+    val sittingSince: Long? get() = if (present) arrivedAt else null
+
     fun seen(now: Long): Change? {
         val last = lastSeenAt
         lastSeenAt = now

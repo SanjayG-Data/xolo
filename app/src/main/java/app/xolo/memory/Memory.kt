@@ -13,21 +13,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Kinds of things in the event log. Never images, audio or full conversations. */
-enum class EventKind(val label: String) {
-    ARRIVED("arrived"),
-    LEFT("left"),
-    CHAT("talked"),
-}
-
-data class MemoryEvent(val id: Long, val at: Long, val kind: EventKind, val detail: String, val minutes: Int?)
-
-/** Something Xolo knows about you. [source]: "told" (you said "remember…") or "noticed" (5c). */
-data class Fact(val id: Long, val at: Long, val text: String, val source: String)
-
-/** A timer, alarm or reminder waiting to ring. [kind] is a skills.AlarmKind name. */
-data class StoredAlarm(val id: Long, val at: Long, val kind: String, val label: String, val seconds: Long?)
-
 /**
  * What Xolo remembers, in a small database in the app's private storage.
  * It survives app updates (not uninstalling); Backup/Restore moves it to a new phone.
@@ -114,6 +99,87 @@ class Memory(context: Context) {
 
     suspend fun deleteAlarm(id: Long) = io { helper.writableDatabase.delete("alarms", "id = ?", arrayOf(id.toString())); Unit }
     suspend fun deleteEvent(id: Long) = io { delete("events", id) }
+
+    /** Events from [since] (ms) on, oldest first (for patterns, the diary and "my week"). */
+    suspend fun eventsSince(since: Long): List<MemoryEvent> = io {
+        helper.readableDatabase.rawQuery(
+            "SELECT id, at, kind, detail, minutes FROM events WHERE at >= ? ORDER BY at", arrayOf(since.toString()),
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val k = runCatching { EventKind.valueOf(c.getString(2)) }.getOrNull() ?: continue
+                    add(MemoryEvent(c.getLong(0), c.getLong(1), k, c.getString(3) ?: "", if (c.isNull(4)) null else c.getInt(4)))
+                }
+            }
+        }
+    }
+
+    // ---- Small named values ("about you" profile, which habits were asked about...) ----
+
+    suspend fun getValue(key: String): String? = io {
+        helper.readableDatabase.rawQuery("SELECT value FROM kv WHERE key = ?", arrayOf(key)).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+        }
+    }
+
+    /** [value] null deletes it. Written even with the privacy switch (they are settings, not new memories). */
+    suspend fun setValue(key: String, value: String?) = io {
+        val db = helper.writableDatabase
+        if (value == null) db.delete("kv", "key = ?", arrayOf(key))
+        else db.insertWithOnConflict("kv", null, ContentValues().apply { put("key", key); put("value", value) },
+            SQLiteDatabase.CONFLICT_REPLACE)
+        _changes.value++
+    }
+
+    // ---- Diary (written by Xolo at night) ----
+
+    suspend fun addDiary(day: String, text: String): Boolean {
+        if (_privacy.value || text.isBlank()) return false
+        io {
+            helper.writableDatabase.delete("diary", "day = ?", arrayOf(day))
+            insert("diary", ContentValues().apply { put("day", day); put("text", text.trim()) })
+        }
+        return true
+    }
+
+    suspend fun diary(limit: Int = 60): List<DiaryEntry> = io {
+        helper.readableDatabase.rawQuery("SELECT id, day, text FROM diary ORDER BY day DESC LIMIT $limit", null).use { c ->
+            buildList { while (c.moveToNext()) add(DiaryEntry(c.getLong(0), c.getString(1), c.getString(2))) }
+        }
+    }
+
+    suspend fun deleteDiary(id: Long) = io { delete("diary", id) }
+
+    // ---- Imported notes (you chose to import them, so the privacy switch doesn't block it) ----
+
+    /** Stores a note as pieces (for searching). Returns the number of pieces. */
+    suspend fun addNote(title: String, pieces: List<String>): Int = io {
+        val db = helper.writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.delete("notes", "title = ?", arrayOf(title)) // importing the same file again replaces it
+            pieces.forEach { p ->
+                db.insertOrThrow("notes", null, ContentValues().apply { put("at", now); put("title", title); put("text", p) })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        _changes.value++
+        pieces.size
+    }
+
+    suspend fun notes(): List<NotePiece> = io {
+        helper.readableDatabase.rawQuery("SELECT id, at, title, text FROM notes ORDER BY title, id", null).use { c ->
+            buildList { while (c.moveToNext()) add(NotePiece(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3))) }
+        }
+    }
+
+    suspend fun deleteNote(title: String) = io {
+        helper.writableDatabase.delete("notes", "title = ?", arrayOf(title))
+        _changes.value++
+    }
 
     suspend fun forgetEverything() = io {
         val db = helper.writableDatabase

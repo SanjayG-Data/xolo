@@ -12,6 +12,7 @@ import app.xolo.speech.SentenceSplitter
 import app.xolo.speech.Speaker
 import app.xolo.speech.Utterance
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -49,7 +50,7 @@ class ChatController(
     private val memory: Memory,
 ) {
     /** Builds what Xolo remembers for each message (set up by XoloApp). */
-    var memoryContext: suspend () -> MemoryContext = { MemoryContext() }
+    var memoryContext: suspend (String) -> MemoryContext = { MemoryContext() }
     /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
     var skills: suspend (String) -> SkillOutcome? = { null }
     private var summaryJob: Job? = null
@@ -142,7 +143,7 @@ class ChatController(
                 val saved = fact?.takeIf { memory.addFact(it) }
                 if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
-                val context = runCatching { memoryContext() }.getOrElse {
+                val context = runCatching { memoryContext(clean) }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
                 }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
                 // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
@@ -235,6 +236,35 @@ class ChatController(
             needsNewConversation = true
             turns = 0
         }
+    }
+
+    /**
+     * A job for the brain that isn't part of the chat (the nightly diary, the weekly profile).
+     * Runs in its own fresh conversation and is never spoken. Returns null if the brain is busy or
+     * not loaded, or if you start talking meanwhile (your message cancels it).
+     */
+    suspend fun sideTask(system: String, prompt: String, maxTokens: Int): String? {
+        if (llm.status.value !is LlmStatus.Ready || _ui.value.busy || job?.isActive == true ||
+            summaryJob?.isActive == true
+        ) return null
+        val result = CompletableDeferred<String?>()
+        job = scope.launch {
+            try {
+                needsNewConversation = true // the chat starts fresh afterwards
+                llm.newConversation(system, maxTokens)
+                val text = StringBuilder()
+                llm.generate(prompt).collect { text.append(it) }
+                result.complete(EmotionTag.parse(text.toString()).text.trim())
+            } catch (e: CancellationException) {
+                llm.cancel()
+                result.complete(null)
+                throw e
+            } catch (e: Throwable) {
+                XoloLog.w(TAG, "side task failed: ${e.message}")
+                result.complete(null)
+            }
+        }
+        return result.await()
     }
 
     /** Stop the current reply (e.g. a tap on the face while speaking). */

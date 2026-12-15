@@ -15,6 +15,7 @@ import app.xolo.memory.EventKind
 import app.xolo.memory.Memory
 import app.xolo.memory.WhenLabel
 import app.xolo.models.ModelStore
+import app.xolo.routine.RoutineKeeper
 import app.xolo.skills.Skills
 import app.xolo.senses.BodySenses
 import app.xolo.senses.Eyesight
@@ -63,6 +64,8 @@ class XoloApp : Application() {
         private set
     lateinit var skills: Skills
         private set
+    lateinit var routine: RoutineKeeper
+        private set
 
     private var loadJob: Job? = null
 
@@ -83,19 +86,22 @@ class XoloApp : Application() {
         eyes = Eyesight(this)
         body = BodySenses(this)
         behaviors = Behaviors(appScope, this, brain, chat, speaker, ears, eyes, body, memory)
-        chat.memoryContext = {
+        chat.memoryContext = { said ->
             MemoryContext(
                 minutesSinceSeen = behaviors.minutesSinceSeen(),
                 cameraOn = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING,
+                about = routine.about(),
                 facts = memory.facts().take(MAX_FACTS_IN_PROMPT).map { it.text },
                 recentChats = memory.events(limit = 3, kind = EventKind.CHAT).map { "${WhenLabel.of(it.at)}: ${it.detail}" },
+                notes = routine.notesFor(said),
             )
         }
 
         // Voice loop: wake word → listen → text → chat → spoken reply → short follow-up window.
         val chime = Chime()
         skills = Skills(appScope, this, brain, chat, speaker, memory, chime, behaviors)
-        chat.skills = { text -> skills.handle(text) }
+        routine = RoutineKeeper(appScope, brain, chat, speaker, ears, behaviors, memory)
+        chat.skills = { text -> routine.handle(text) ?: skills.handle(text) }
         behaviors.onTapFirst = { skills.dismissAlarm() } // a tap stops a ringing timer or alarm
         ears.onListening = { skills.dismissAlarm(); brain.listening(); chime.listening() }
         ears.onGaveUp = {
