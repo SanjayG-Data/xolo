@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1040" width="1200" height="1040">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#7d8b99"/></marker></defs>
+<rect width="1200" height="1040" rx="20" fill="#0d1117"/>
+<rect x="20" y="20" width="1160" height="860" rx="18" fill="none" stroke="#4FE3F0" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="40" y="48" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#4FE3F0">INSIDE THE PHONE</text>
+<text x="205" y="48" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#9fb3c4">one Android app · runs in the background · no internet permission</text>
+<rect x="50" y="66" width="260" height="34" rx="17" fill="#10202a" stroke="#2b5560"/>
+<text x="180.0" y="88" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#bfeff4">Microphone</text>
+<path d="M180.0,100 L180.0,126" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<rect x="330" y="66" width="260" height="34" rx="17" fill="#10202a" stroke="#2b5560"/>
+<text x="460.0" y="88" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#bfeff4">Camera</text>
+<path d="M460.0,100 L460.0,126" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<rect x="610" y="66" width="260" height="34" rx="17" fill="#10202a" stroke="#2b5560"/>
+<text x="740.0" y="88" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#bfeff4">Touch, motion, light, proximity</text>
+<path d="M740.0,100 L740.0,126" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<rect x="890" y="66" width="260" height="34" rx="17" fill="#10202a" stroke="#2b5560"/>
+<text x="1020.0" y="88" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#bfeff4">Phone temperature</text>
+<path d="M1020.0,100 L1020.0,126" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<rect x="50" y="130" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="50" y="144" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="180.0" y="162" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Ears</text>
+<text x="180.0" y="188" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">voice detection, wake phrase,</text>
+<text x="180.0" y="210" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">speech-to-text (sherpa-onnx)</text>
+<text x="180.0" y="236" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">speech/</text>
+<rect x="330" y="130" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="330" y="144" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="460.0" y="162" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Eyes</text>
+<text x="460.0" y="188" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">CameraX + ML Kit face</text>
+<text x="460.0" y="210" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">detection, in memory only</text>
+<text x="460.0" y="236" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">senses/Eyesight</text>
+<rect x="610" y="130" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="610" y="144" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="740.0" y="162" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Body senses</text>
+<text x="740.0" y="188" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">tap, stroke, shake, pick-up,</text>
+<text x="740.0" y="210" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">face down, covered, dark</text>
+<text x="740.0" y="236" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">senses/</text>
+<rect x="890" y="130" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="890" y="144" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="1020.0" y="162" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Phone heat</text>
+<text x="1020.0" y="188" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">Android heat status and</text>
+<text x="1020.0" y="210" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">battery temperature</text>
+<text x="1020.0" y="236" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">system/PhoneHealth</text>
+<path d="M180.0,250 L180.0,282" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M460.0,250 L460.0,282" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M740.0,250 L740.0,282" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M1020.0,250 L1020.0,282" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M180.0,282 L1020.0,282" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M600,282 L600,309" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<text x="612" y="276" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">events</text>
+<rect x="50" y="315" width="300" height="140" rx="14" fill="#161f29" stroke="#FF6FA8" stroke-width="2"/>
+<rect x="50" y="329" width="5" height="112" rx="2.5" fill="#FF6FA8"/>
+<text x="200.0" y="347" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#FF6FA8">On-device AI</text>
+<text x="200.0" y="373" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">Gemma 4 E2B on LiteRT-LM,</text>
+<text x="200.0" y="395" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">on the GPU: words replies</text>
+<text x="200.0" y="417" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">and picks an emotion</text>
+<text x="200.0" y="441" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">llm/</text>
+<rect x="410" y="315" width="380" height="140" rx="14" fill="#161f29" stroke="#6EE7A0" stroke-width="2"/>
+<rect x="410" y="329" width="5" height="112" rx="2.5" fill="#6EE7A0"/>
+<text x="600.0" y="347" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#6EE7A0">Pet brain</text>
+<text x="600.0" y="373" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">one state machine + behaviours</text>
+<text x="600.0" y="395" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">sleeping · idle · listening ·</text>
+<text x="600.0" y="417" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">thinking · speaking · too hot</text>
+<text x="600.0" y="441" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">brain/</text>
+<path d="M850,329 A150.0,14 0 0 1 1150,329 L1150,441 A150.0,14 0 0 1 850,441 Z" fill="#161f29" stroke="#B49CFF" stroke-width="2"/>
+<path d="M850,329 A150.0,14 0 0 0 1150,329" fill="none" stroke="#B49CFF" stroke-width="2"/>
+<text x="1000.0" y="365" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#B49CFF">Memory (SQLite)</text>
+<text x="1000.0" y="391" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">facts, events, chat summaries,</text>
+<text x="1000.0" y="413" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">diary, “about you” profile</text>
+<text x="1000.0" y="441" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">memory/</text>
+<path d="M358,372 L402,372" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+<text x="380" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">chat</text>
+<path d="M798,372 L842,372" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+<text x="820" y="362" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">recall</text>
+<rect x="50" y="525" width="300" height="130" rx="14" fill="#161f29" stroke="#FFA25A" stroke-width="2"/>
+<rect x="50" y="539" width="5" height="102" rx="2.5" fill="#FFA25A"/>
+<text x="200.0" y="557" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#FFA25A">Skills (plain code)</text>
+<text x="200.0" y="583" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">timers, alarms, reminders,</text>
+<text x="200.0" y="605" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">stopwatch, games: exact</text>
+<text x="200.0" y="641" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">skills/</text>
+<rect x="850" y="525" width="300" height="130" rx="14" fill="#161f29" stroke="#5AA9F0" stroke-width="2"/>
+<rect x="850" y="539" width="5" height="102" rx="2.5" fill="#5AA9F0"/>
+<text x="1000.0" y="557" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#5AA9F0">Routine and notes</text>
+<text x="1000.0" y="583" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">habits, weekly patterns,</text>
+<text x="1000.0" y="605" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">your imported notes</text>
+<text x="1000.0" y="641" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">routine/</text>
+<path d="M200,519 L200,463" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<text x="212" y="496" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">a short note</text>
+<path d="M350,590 L520,590 L520,463" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<text x="530" y="540" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">results</text>
+<path d="M850,590 L680,590 L680,463" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<text x="670" y="540" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">nudges</text>
+<path d="M1000,519 L1000,463" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-start="url(#ah)" marker-end="url(#ah)"/>
+<path d="M600,455 L600,700" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M180.0,700 L1020.0,700" fill="none" stroke="#7d8b99" stroke-width="2.2"/>
+<path d="M180.0,700 L180.0,726" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<path d="M460.0,700 L460.0,726" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<path d="M740.0,700 L740.0,726" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<path d="M1020.0,700 L1020.0,726" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<text x="612" y="692" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">state, emotion, words, alarms</text>
+<rect x="50" y="730" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="50" y="744" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="180.0" y="762" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Face</text>
+<text x="180.0" y="788" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">animated eyes,</text>
+<text x="180.0" y="810" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">12 emotions</text>
+<text x="180.0" y="836" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">face/</text>
+<rect x="330" y="730" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="330" y="744" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="460.0" y="762" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Voice</text>
+<text x="460.0" y="788" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">text-to-speech</text>
+<text x="460.0" y="810" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">(Kitten or Piper voices)</text>
+<text x="460.0" y="836" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">speech/Speaker</text>
+<rect x="610" y="730" width="260" height="120" rx="14" fill="#161f29" stroke="#FFA25A" stroke-width="2"/>
+<rect x="610" y="744" width="5" height="92" rx="2.5" fill="#FFA25A"/>
+<text x="740.0" y="762" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#FFA25A">Alarms</text>
+<text x="740.0" y="788" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">Android alarm clock: rings</text>
+<text x="740.0" y="810" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">even if Xolo was closed</text>
+<text x="740.0" y="836" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">system/SystemAlarms</text>
+<rect x="890" y="730" width="260" height="120" rx="14" fill="#161f29" stroke="#4FE3F0" stroke-width="2"/>
+<rect x="890" y="744" width="5" height="92" rx="2.5" fill="#4FE3F0"/>
+<text x="1020.0" y="762" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#4FE3F0">Body link</text>
+<text x="1020.0" y="788" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">face position and emotions</text>
+<text x="1020.0" y="810" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">over Bluetooth LE</text>
+<text x="1020.0" y="836" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Consolas,Menlo,monospace" font-size="13" font-weight="400" fill="#8b98a5">body/</text>
+<path d="M1020,850 L1020,914" fill="none" stroke="#7d8b99" stroke-width="2.2" marker-end="url(#ah)"/>
+<text x="1032" y="897" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#aab6c2">Bluetooth LE</text>
+<rect x="790" y="920" width="360" height="100" rx="14" fill="#161f29" stroke="#c9d4df" stroke-width="2"/>
+<rect x="790" y="934" width="5" height="72" rx="2.5" fill="#c9d4df"/>
+<text x="970.0" y="952" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" font-weight="700" fill="#c9d4df">Robot stand (optional)</text>
+<text x="970.0" y="978" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">ESP32 + two servos: turns to</text>
+<text x="970.0" y="1000" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="400" fill="#dbe7ef">your face, nods and shakes</text>
+<text x="50" y="960" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#9fb3c4">OUTSIDE THE PHONE</text>
+<text x="50" y="985" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#9fb3c4">Nothing else: no cloud, no accounts, no internet.</text>
+</svg>

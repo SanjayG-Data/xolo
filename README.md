@@ -75,6 +75,17 @@ Your habits are spotted by ordinary code from the event log, not by the AI.
 
 ---
 
+## 🏗️ Architecture
+
+<p align="center">
+  <img src="docs/images/xolo-architecture.svg" alt="Xolo architecture. Inside the phone: the microphone, camera, sensors and phone temperature feed the senses (ears, eyes, body senses, phone heat), which send events to the pet brain. The brain chats with the on-device AI (Gemma 4 E2B on LiteRT-LM) and recalls from memory (SQLite). Skills (plain code) send results to the brain and a short note to the AI; routine and notes send nudges. The brain drives the outputs: face, voice, alarms and the Bluetooth body link. Outside the phone there is only the optional ESP32 robot stand." width="100%">
+</p>
+
+Each box names the folder its code lives in, under `app/src/main/java/app/xolo/`.
+More detail is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
 ## 🗺️ The seven phases
 
 Xolo is built in seven phases. Each one ends with a checklist tested on the real phone,
