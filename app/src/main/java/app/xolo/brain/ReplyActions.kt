@@ -34,6 +34,21 @@ object ReplyActions {
             }
         }.distinct().toList()
 
+    /**
+     * The AI decides when to look, but a small model copies `[look]` into later replies ("what is
+     * SQL?" got a photo in the 17 December test). So a look is only taken when the words asked
+     * about something to see. Pure logic, unit-tested.
+     */
+    private val seeingWords = Regex(
+        """\b(?:see|seeing|saw|look|looking|looks|watch|wear|wearing|wore|hold|holding|fingers?|colou?rs?|glasses|""" +
+            """shirt|t-shirt|clothes|dress|hat|hair|beard|face|smile|smiling|show|picture|photo|camera|eyes|""" +
+            """room|desk|table|behind me|in my hand|in front of you|how do i look|what is this|what's this|""" +
+            """what am i|who is|how many)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun asksToSee(said: String): Boolean = seeingWords.containsMatchIn(said)
+
     fun gameOf(name: String): GameKind? {
         val s = name.lowercase()
         return when {

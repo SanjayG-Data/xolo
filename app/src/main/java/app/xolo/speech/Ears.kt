@@ -588,7 +588,9 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
         }
         if (looksLikeNonsense(text) || !wakePhrase.startsText(text)) {
             XoloLog.i(TAG, "speech without wake phrase ($numbers)")
-            XoloLog.v(TAG) { "speech without wake phrase: ${text.ifBlank { "(nothing understood)" }}" }
+            // Never the words themselves, even in verbose mode: this is speech that wasn't for Xolo
+            // (people talking nearby, a meeting, the TV), and logs get shared.
+            XoloLog.v(TAG) { "speech without wake phrase: ${if (text.isBlank()) "(nothing understood)" else "${text.length} characters, not shown"}" }
             return null
         }
         XoloLog.i(TAG, "wake phrase heard by speech-to-text ($numbers)")

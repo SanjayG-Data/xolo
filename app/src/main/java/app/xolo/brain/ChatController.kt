@@ -81,6 +81,8 @@ class ChatController(
      * ("and then?" in the middle of an SQL lesson). Never saved anywhere.
      */
     private val lastExchanges = ArrayDeque<Pair<String, String>>()
+    /** When Xolo last looked (a follow-up like "and now?" may look again). */
+    @Volatile private var lastLookAt = -LOOK_FOLLOW_UP_MS
 
     /** Forget the short-term conversation (e.g. after the personality was edited). */
     fun resetConversation() {
@@ -223,7 +225,13 @@ class ChatController(
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
                 photo?.fill(0) // the photo is gone once the AI has looked at it
-                val wantsLook = doReplyActions(raw.toString(), skillHandled = outcome != null) && !lookTurn
+                // The AI asked to look; the app checks the words asked about something to see
+                // (or follow a look within 2 minutes: "and now?").
+                val aiLook = doReplyActions(raw.toString(), skillHandled = outcome != null) && !lookTurn
+                val wantsLook = aiLook &&
+                    (ReplyActions.asksToSee(clean) || SystemClock.elapsedRealtime() - lastLookAt < LOOK_FOLLOW_UP_MS)
+                if (aiLook && !wantsLook) XoloLog.i(TAG, "AI asked to look, but the question wasn't about seeing: no photo")
+                if (lookTurn) lastLookAt = SystemClock.elapsedRealtime()
                 outcome?.after?.invoke()
                 if (wantsLook) {
                     // "Let me look!" was said: now take the photo and answer (the last thing this job does).
@@ -286,8 +294,10 @@ class ChatController(
         val photo = if (why == null) runCatching { takePhoto() }.getOrNull() else null
         val owner = PetProfile.OWNER_NAME
         val note = when {
-            photo != null -> "(You looked: the photo from your front camera is attached. Answer what $owner asked, " +
-                "from the photo, in your own words. If you can't tell from the photo, say so.)"
+            photo != null -> "(You are looking right now: the image above is what your front camera sees at this moment. " +
+                "Answer $owner's question from it now: \"${question.replace("\"", "'").take(200)}\". Talk as if you see it " +
+                "with your own eyes: don't call it a photo or a picture, don't say 'let me look', and don't write [look]. " +
+                "If you can't tell, say so honestly.)"
             why != null -> "(You tried to look, but you can't right now: $why. Say so briefly.)"
             else -> "(You tried to look, but your camera gave no picture. Say so briefly.)"
         }
@@ -381,6 +391,7 @@ class ChatController(
 
     private companion object {
         const val TAG = "Chat"
+        const val LOOK_FOLLOW_UP_MS = 2 * 60_000L
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
         /**

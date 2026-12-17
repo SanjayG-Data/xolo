@@ -27,6 +27,9 @@ class WakeWordTest {
         val nova = SpeechCatalog.wakePhrase("hi_nova")
         assertEquals(true, nova.startsText("Hi Nova, what time is it?"))
         assertEquals(true, nova.startsText("nova."))
+        assertEquals(true, nova.startsText("High nova")) // seen twice in the 17 December log
+        assertEquals(true, nova.startsText("Hai Nova, are you there?"))
+        assertEquals(false, nova.startsText("High five"))
         assertEquals(false, nova.startsText("I watched a show about a nova"))
         assertEquals(false, nova.startsText("Novak is playing")) // whole word only
         val xolo = SpeechCatalog.wakePhrase("xolo")

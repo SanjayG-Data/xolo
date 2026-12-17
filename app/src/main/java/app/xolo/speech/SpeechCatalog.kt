@@ -157,9 +157,12 @@ object SpeechCatalog {
  * and the name words to look for in speech-to-text text ([names], for the second wake check).
  */
 data class WakePhrase(val id: String, val label: String, val keywords: String, val names: List<String>) {
-    /** "Hi Nova, what time is it?" / "nova." → true; the name must be at the start (after an optional hi/hey). */
+    /**
+     * "Hi Nova, what time is it?" / "nova." → true; the name must be at the start (after an optional hi/hey).
+     * Speech-to-text also writes "Hi" as "High", "Hai" or "Hay" (seen twice in one log as "High nova").
+     */
     private val startRe = Regex(
-        """^\s*(?:(?:hey|hi|hello|ok|okay)\b[\s,.!?]*)?(?:""" +
+        """^\s*(?:(?:hey|hi|hello|ok|okay|high|hai|hay)\b[\s,.!?]*)?(?:""" +
             names.joinToString("|") { it.replace(" ", """\s*""") } + """)\b""",
         RegexOption.IGNORE_CASE,
     )

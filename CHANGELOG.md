@@ -22,6 +22,13 @@
   vision part, on the GPU), and the AI answers. The photo stays in memory and is dropped right
   away. Not with the privacy switch on or the camera off. The AI working memory is set to 4096
   tokens, as in Google's AI Edge Gallery.
+- Looking, after the first phone test of it: the AI was adding `[look]` to almost every reply
+  (even "what is SQL?"). The app now takes a photo only when the words asked about something to
+  see (or a follow-up within 2 minutes); the AI is told to say only "Let me look!" before looking,
+  and to answer as if seeing with its own eyes, without "let me look" again.
+- Privacy: speech that wasn't for Xolo is never written to the log, not even in verbose mode
+  (only its length). The debug panel warns before sharing a verbose log.
+- Wake phrase: "High nova" / "Hai nova" (how speech-to-text sometimes writes "Hi Nova") count.
 - Proximity: when the phone says "covered" but you tap or talk to Xolo, the reading is ignored
   until it changes (on the S23 it stayed "covered" for 15 minutes, keeping the camera off).
 - Setup: a hint shows when "Your name" is empty (Xolo then calls you "friend"); names start

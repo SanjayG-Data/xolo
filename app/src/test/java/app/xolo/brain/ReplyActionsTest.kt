@@ -69,6 +69,19 @@ class ReplyActionsTest {
         assertTrue(ReplyActions.find("[happy] Look at that!", owner).isEmpty()) // the word, not the note
     }
 
+    @Test fun onlySeeingQuestionsLook() {
+        // From the 17 December log: these should look...
+        assertTrue(ReplyActions.asksToSee("Can you see me?"))
+        assertTrue(ReplyActions.asksToSee("So how many fingers am I holding up now?"))
+        assertTrue(ReplyActions.asksToSee("What colour are my glasses?"))
+        assertTrue(ReplyActions.asksToSee("what color is my shirt"))
+        // ...and these should not, even if the AI writes [look].
+        assertFalse(ReplyActions.asksToSee("Can you say me what is SQL?"))
+        assertFalse(ReplyActions.asksToSee("Do you have a brain?"))
+        assertFalse(ReplyActions.asksToSee("Count from 1 to 100"))
+        assertFalse(ReplyActions.asksToSee("What is the day today?"))
+    }
+
     @Test fun chatNotes() {
         assertTrue(ChatNote.isGood("Sanjay asked about an alarm and their favorite color.", owner))
         assertTrue(ChatNote.isGood("Friend asked about their birthday and the specific date.", "friend"))
