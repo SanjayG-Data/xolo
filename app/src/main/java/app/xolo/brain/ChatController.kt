@@ -51,6 +51,8 @@ class ChatController(
 ) {
     /** Builds what Xolo remembers for each message (set up by XoloApp). */
     var memoryContext: suspend (String) -> MemoryContext = { MemoryContext() }
+    /** The AI started a game with `[play: …]` (see ReplyActions); the skills keep the score. */
+    var onPlayGame: (app.xolo.skills.GameKind) -> Unit = {}
     /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
     var skills: suspend (String) -> SkillOutcome? = { null }
     private var summaryJob: Job? = null
@@ -155,7 +157,7 @@ class ChatController(
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
                 val context = runCatching { memoryContext(clean) }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
-                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
+                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null, privacyOn = memory.privacy.value)
                 // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
                 val skillText = if (found == null) clean else "${clean.substring(0, found.start).trim()} ${found.rest}".trim()
                 val outcome = if (skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
@@ -195,6 +197,7 @@ class ChatController(
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
+                doReplyActions(raw.toString(), skillHandled = outcome != null)
                 outcome?.after?.invoke()
                 if (heard != null && speak && outcome?.endsConversation != true) onVoiceTurnDone()
                 scheduleSummary()
@@ -210,6 +213,24 @@ class ChatController(
                 needsNewConversation = true
                 _ui.update { it.copy(busy = false, error = "Error: ${e.message ?: e.javaClass.simpleName}") }
                 brain.react(Emotion.SAD, 4_000)
+            }
+        }
+    }
+
+    /**
+     * The notes the AI put at the end of its reply: `[remember: …]` facts (checked, then saved unless
+     * the privacy switch is on) and `[play: …]` games. The AI decides; the app checks and acts.
+     */
+    private suspend fun doReplyActions(raw: String, skillHandled: Boolean) {
+        for (action in ReplyActions.find(raw)) when (action) {
+            is ReplyActions.Action.Remember -> {
+                val ok = runCatching { memory.addFact(action.fact, source = "noticed") // shown as "noticed by Xolo" }.getOrDefault(false)
+                XoloLog.i(TAG, if (ok) "AI saved a fact (${action.fact.length} chars)" else "AI fact not saved: privacy switch is on")
+                XoloLog.v(TAG) { "AI fact: ${action.fact}" }
+            }
+            is ReplyActions.Action.Play -> if (!skillHandled) {
+                XoloLog.i(TAG, "AI started a game: ${action.game.title}")
+                onPlayGame(action.game)
             }
         }
     }
@@ -242,7 +263,10 @@ class ChatController(
                 XoloLog.w(TAG, "summary failed: ${e.message}")
             }
             val line = EmotionTag.parse(text.toString()).text.trim().lines().firstOrNull()?.trim()?.take(160).orEmpty()
-            if (line.isNotEmpty()) {
+            if (line.isNotEmpty() && !ChatNote.isGood(line, owner)) {
+                XoloLog.i(TAG, "conversation summary dropped (not about the chat)")
+                XoloLog.v(TAG) { "dropped summary: $line" }
+            } else if (line.isNotEmpty()) {
                 memory.logEvent(EventKind.CHAT, line, minutes = turns)
                 XoloLog.i(TAG, "conversation summary saved (${turns} turns)")
                 XoloLog.v(TAG) { "summary: $line" }
@@ -299,7 +323,8 @@ class ChatController(
         const val TAG = "Chat"
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
-        const val MAX_REPLY_TOKENS = 200
+        /** Room for counting to 100 or a short story; the instructions keep normal replies to 1 or 2 sentences. */
+        const val MAX_REPLY_TOKENS = 600
         const val SHORT_REPLY_TOKENS = 100
         /** Start a new conversation once it holds this many tokens (keeps well inside the model's limit). */
         const val CONTEXT_BUDGET_TOKENS = 2_500

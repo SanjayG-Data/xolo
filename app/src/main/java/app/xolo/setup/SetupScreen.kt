@@ -93,6 +93,10 @@ fun SetupScreen(app: XoloApp, activity: MainActivity, onOpenModels: () -> Unit, 
             modifier = Modifier.fillMaxWidth())
         OutlinedTextField(ownerName, { ownerName = it.take(30) }, label = { Text("Your name") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
+        if (ownerName.isBlank()) {
+            Text("Type your name, or ${petName.trim().ifBlank { "the pet" }} will call you \"${PetProfile.DEFAULT_OWNER}\".",
+                fontSize = 12.sp, color = Warn)
+        }
 
         Step("2. Wake phrase (what you say to call it)")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

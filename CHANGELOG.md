@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1: fixes from the first full phone test (17 December)
+- Memory: the AI now decides what is worth keeping. When you mention your favourite colour,
+  a birthday or a name, it adds a hidden `[remember: …]` note to its reply; the app checks the
+  note (no instructions, no questions, not too long, privacy switch off) and saves it. It no
+  longer says "I've remembered" when nothing was saved. "Remember that …" still works as before.
+- Games: the AI starts a game with a hidden `[play: …]` note, so "yes" to a game it offered
+  starts the game. The app still keeps the score and the secret number.
+- Longer answers: counting to 100, lists and short stories are done in the reply (up to about
+  600 tokens) and no longer promised for "later". Normal replies stay 1 or 2 sentences.
+- Clock: the AI is told its clock note is always right and never to say it doesn't know the day.
+- Alarms: while something rings, "stop", "okay", "pause" or "snooze" work without the wake
+  phrase; "Hi Nova, snooze" now snoozes (before, the wake phrase stopped the alarm first).
+- Nothing in square brackets is spoken any more (copied notes like "[Alarm set for 13:38]").
+- Chat notes: a one-line summary that isn't about the chat ("I will write that note now.") is
+  no longer saved, and old ones are ignored.
+- Setup: a hint shows when "Your name" is empty (Xolo then calls you "friend").
+
 ## 0.1: production review and QA
 - Stability: the ears retry after a failure (5 s, 30 s, then every 5 minutes); the brain can
   no longer be loaded, unloaded and asked at the same time; long chats start a fresh

@@ -119,6 +119,18 @@ object FactText {
         return Found(toThirdPerson(what, owner).replaceFirstChar { it.uppercase() }, m.range.first, rest)
     }
 
+    /**
+     * A fact the AI chose to save (`[remember: …]`, see ReplyActions): the same safety checks as a
+     * "remember that …" fact. Returns the fact to save, or null if it must not be saved.
+     */
+    fun checkAiFact(text: String, owner: String = PetProfile.OWNER_NAME): String? {
+        val what = text.replace('’', '\'').replace('‘', '\'').trim().trimEnd('.', '!', ',').trim()
+        if (what.length < 4 || what.length > MAX_CHARS || instructions.containsMatchIn(what)) return null
+        if (question.containsMatchIn(what) || what.endsWith("?") || !hasVerb.containsMatchIn(what)) return null
+        if (notAFact.matches(what)) return null
+        return toThirdPerson(what, owner).replaceFirstChar { it.uppercase() }
+    }
+
     /** "I like" → "Sanjay likes": everyday verbs after "I" get their -s. */
     private val iVerb = Regex(
         """\bI (like|love|hate|want|need|prefer|enjoy|live|work|study|play|eat|drink|speak|own|use|know|think|feel|wake|sleep|go|do|watch|teach|wish|miss|drive|run|walk|read|write|cook|take|get|make|keep|believe|support|collect|listen|start|finish)\b""",

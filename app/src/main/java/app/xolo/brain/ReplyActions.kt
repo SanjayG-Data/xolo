@@ -1,0 +1,60 @@
+package app.xolo.brain
+
+import app.xolo.memory.FactText
+import app.xolo.skills.GameKind
+
+/**
+ * Notes the AI adds at the end of a reply for the app, in square brackets:
+ *  - `[remember: Sanjay's favourite colour is orange]`: the AI decided this is worth keeping.
+ *  - `[play: rock-paper-scissors]`: the AI starts a game (the app keeps the score and the secrets).
+ *
+ * The AI decides; the app checks each note before acting on it (see [FactText.checkAiFact]).
+ * The notes are never spoken: [EmotionTag.parse] removes everything in square brackets.
+ * Pure logic, unit-tested.
+ */
+object ReplyActions {
+    sealed interface Action {
+        data class Remember(val fact: String) : Action
+        data class Play(val game: GameKind) : Action
+    }
+
+    private val actionTag = Regex("""\[\s*(remember|play)\s*:\s*([^\[\]]{1,400})]""", RegexOption.IGNORE_CASE)
+
+    fun find(raw: String, owner: String = PetProfile.OWNER_NAME): List<Action> =
+        actionTag.findAll(raw).mapNotNull { m ->
+            val what = m.groupValues[2].trim()
+            when (m.groupValues[1].lowercase()) {
+                "remember" -> FactText.checkAiFact(what, owner)?.let { Action.Remember(it) }
+                else -> gameOf(what)?.let { Action.Play(it) }
+            }
+        }.distinct().toList()
+
+    fun gameOf(name: String): GameKind? {
+        val s = name.lowercase()
+        return when {
+            "rock" in s || "scissor" in s || s.trim() == "rps" -> GameKind.RPS
+            "20" in s || "twenty" in s || "question" in s -> GameKind.TWENTY
+            "guess" in s || "number" in s -> GameKind.GUESS
+            else -> null
+        }
+    }
+}
+
+/**
+ * The one-line note Xolo writes about each conversation goes into later conversations, so a line
+ * that isn't really about the chat ("I will write that note now.") must not be kept.
+ */
+object ChatNote {
+    private val talkVerb = Regex(
+        """\b(?:asked|talked|told|said|shared|chatted|wanted|played|set|mentioned|discussed|wondered|greeted|requested)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isGood(line: String, owner: String = PetProfile.OWNER_NAME): Boolean {
+        val s = line.trim()
+        if (s.length < 10) return false
+        // Written by Xolo about itself ("I will…", "Sure, here is…"), not about the chat.
+        if (Regex("""^(?:i\b|i'|sure\b|okay\b|ok\b|here\b|note\b)""", RegexOption.IGNORE_CASE).containsMatchIn(s)) return false
+        return s.contains(owner, ignoreCase = true) && talkVerb.containsMatchIn(s)
+    }
+}

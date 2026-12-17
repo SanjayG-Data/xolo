@@ -84,7 +84,7 @@ class Skills(
     /** For the debug panel: what's set, running or ringing. */
     val status: StateFlow<String> = _status.asStateFlow()
 
-    private val stopRe = Regex("""\b(stop|ok|okay|enough|quiet|thanks|thank you|i'?m up|i'?m awake|got it|shut up|be quiet|silence|alright)\b""", RegexOption.IGNORE_CASE)
+    private val stopRe = Regex("""\b(stop|ok|okay|enough|quiet|thanks|thank you|i'?m up|i'?m awake|got it|shut up|be quiet|silence|alright|pause)\b""", RegexOption.IGNORE_CASE)
     private val snoozeRe = Regex("""\b(snooze|(?:\w+ )?more minutes?|a bit longer|later)\b""", RegexOption.IGNORE_CASE)
     private val allRe = Regex("""\b(all|both|everything|all of them|every one)\b""", RegexOption.IGNORE_CASE)
     private val noneRe = Regex("""^\W*(?:no|none|nope|never ?mind|nevermind|keep (?:them|it|both|all)|leave (?:them|it))\b""", RegexOption.IGNORE_CASE)
@@ -131,8 +131,8 @@ class Skills(
         val intent = found ?: asked?.let { Intents.fill(it.kind, it.label, text, now) }
         // "Stop" / "stop the timer" while it rings (or just after the wake phrase stopped it).
         val stopping = ringing ?: stopped?.takeIf { nowMs - stoppedAt < JUST_STOPPED_MS }
-        // "Snooze" / "five more minutes" while an alarm rings.
-        val ringingNow = ringing
+        // "Snooze" / "five more minutes" while an alarm rings (or just after the wake phrase stopped it).
+        val ringingNow = stopping
         if (ringingNow != null && snoozeRe.containsMatchIn(text) && intent !is Intent.SetAlarm) {
             dismissAlarm()
             stopped = null
@@ -379,6 +379,20 @@ class Skills(
             }
             if (ringing === a) { ringing = null; brain.calm(); SystemAlarms.hideRinging(appContext) }
         }
+    }
+
+    /**
+     * While something rings, the ears pass on speech without the wake phrase if this says yes:
+     * "stop", "okay", "pause", "snooze", "five more minutes".
+     */
+    fun stopsRinging(text: String): Boolean =
+        ringing != null && (stopRe.containsMatchIn(text) || snoozeRe.containsMatchIn(text) || stopVerb.containsMatchIn(text))
+
+    /** The AI started a game (`[play: …]`). A game already running is left alone. */
+    fun startGame(game: GameKind) {
+        val now = System.currentTimeMillis()
+        if (games.activeAt(now) != null) return
+        games.start(game, owner, now)
     }
 
     /** Tap or wake phrase while ringing. Returns true if something was ringing. */
