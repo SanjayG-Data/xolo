@@ -224,7 +224,8 @@ class ChatController(
     private suspend fun doReplyActions(raw: String, skillHandled: Boolean) {
         for (action in ReplyActions.find(raw)) when (action) {
             is ReplyActions.Action.Remember -> {
-                val ok = runCatching { memory.addFact(action.fact, source = "noticed") // shown as "noticed by Xolo" }.getOrDefault(false)
+                // Shown on the Memory screen as "noticed by Xolo".
+                val ok = runCatching { memory.addFact(action.fact, source = "noticed") }.getOrDefault(false)
                 XoloLog.i(TAG, if (ok) "AI saved a fact (${action.fact.length} chars)" else "AI fact not saved: privacy switch is on")
                 XoloLog.v(TAG) { "AI fact: ${action.fact}" }
             }
