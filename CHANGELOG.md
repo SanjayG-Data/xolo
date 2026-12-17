@@ -7,8 +7,10 @@
   longer says "I've remembered" when nothing was saved. "Remember that …" still works as before.
 - Games: the AI starts a game with a hidden `[play: …]` note, so "yes" to a game it offered
   starts the game. The app still keeps the score and the secret number.
-- Longer answers: counting to 100, lists and short stories are done in the reply (up to about
-  600 tokens) and no longer promised for "later". Normal replies stay 1 or 2 sentences.
+- Longer answers: the AI matches the length to the question. Everyday chat stays 1 or 2
+  sentences; explanations, lessons, stories, lists and counting can run for a few minutes (up to
+  1024 tokens, about 750 words) and are no longer promised for "later". A tap stops it. When
+  the phone is hot, replies stay short as before.
 - Clock: the AI is told its clock note is always right and never to say it doesn't know the day.
 - Alarms: while something rings, "stop", "okay", "pause" or "snooze" work without the wake
   phrase; "Hi Nova, snooze" now snoozes (before, the wake phrase stopped the alarm first).
@@ -20,7 +22,7 @@
 - Topic kept: when a long chat is replaced by a new one, the last two exchanges are passed on
   (in memory only), so "and then?" in the middle of a lesson carries on.
 - Honest and helpful: Xolo says its thinking comes from a small AI model in the phone, and
-  explains things (gravity, SQL…) correctly in up to 5 short sentences instead of playing dumb.
+  explains things (gravity, SQL…) correctly and fully instead of playing dumb.
 
 ## 0.1: production review and QA
 - Stability: the ears retry after a failure (5 s, 30 s, then every 5 minutes); the brain can

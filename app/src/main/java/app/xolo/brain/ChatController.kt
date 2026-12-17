@@ -343,11 +343,15 @@ class ChatController(
         const val TAG = "Chat"
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
-        /** Room for counting to 100 or a short story; the instructions keep normal replies to 1 or 2 sentences. */
-        const val MAX_REPLY_TOKENS = 600
+        /**
+         * Room for a long explanation, a lesson or a story (about 750 words, a few minutes of speech).
+         * The AI picks the length: everyday chat stays 1 or 2 sentences. A tap stops a long answer.
+         */
+        const val MAX_REPLY_TOKENS = 1024
         const val SHORT_REPLY_TOKENS = 100
         /** Start a new conversation once it holds this many tokens (keeps well inside the model's limit). */
-        const val CONTEXT_BUDGET_TOKENS = 2_500
+        // Lower than before (2 500) so a long reply still fits: the topic carries over (lastExchanges).
+        const val CONTEXT_BUDGET_TOKENS = 2_000
         const val HOT_REPLY = "I'm too hot to think right now. Let me cool down for a bit!"
         const val SUMMARY_AFTER_MS = 5 * 60_000L
     }
