@@ -17,6 +17,13 @@
 - Nothing in square brackets is spoken any more (copied notes like "[Alarm set for 13:38]").
 - Chat notes: a one-line summary that isn't about the chat ("I will write that note now.") is
   no longer saved, and old ones are ignored.
+- Looks when asked: for "what colour are my glasses?" the AI says "Let me look!" and adds a
+  hidden `[look]` note; the app takes one photo with the front camera, shows it to Gemma 4 (its
+  vision part, on the GPU), and the AI answers. The photo stays in memory and is dropped right
+  away. Not with the privacy switch on or the camera off. The AI working memory is set to 4096
+  tokens, as in Google's AI Edge Gallery.
+- Proximity: when the phone says "covered" but you tap or talk to Xolo, the reading is ignored
+  until it changes (on the S23 it stayed "covered" for 15 minutes, keeping the camera off).
 - Setup: a hint shows when "Your name" is empty (Xolo then calls you "friend"); names start
   with a capital letter.
 - Topic kept: when a long chat is replaced by a new one, the last two exchanges are passed on

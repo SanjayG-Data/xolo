@@ -53,6 +53,10 @@ class ChatController(
     var memoryContext: suspend (String) -> MemoryContext = { MemoryContext() }
     /** The AI started a game with `[play: …]` (see ReplyActions); the skills keep the score. */
     var onPlayGame: (app.xolo.skills.GameKind) -> Unit = {}
+    /** One photo from the front camera for the AI (`[look]`), or null. Memory only. */
+    var takePhoto: suspend () -> ByteArray? = { null }
+    /** Why Xolo can't look right now (privacy switch, camera off…), or null if it can. */
+    var cantLook: () -> String? = { "there is no camera" }
     /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
     var skills: suspend (String) -> SkillOutcome? = { null }
     private var summaryJob: Job? = null
@@ -97,9 +101,15 @@ class ChatController(
     @Volatile var shortReplies = false
         set(value) { if (field != value) { field = value; needsNewConversation = true } }
 
-    fun send(text: String, heard: Utterance? = null) {
+    /**
+     * [lookNote] is set for the second half of a "look" ([lookAndAnswer]): the question was already
+     * handled, and [photo] (if any) is shown to the AI with it.
+     */
+    fun send(text: String, heard: Utterance? = null, photo: ByteArray? = null, lookNote: String? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        val lookTurn = lookNote != null
+        if (lookTurn && (llm.status.value !is LlmStatus.Ready || brain.hot)) { photo?.fill(0); return }
         if (llm.status.value !is LlmStatus.Ready || brain.hot) {
             // Skills still work without the brain (said in plain words).
             job = scope.launch {
@@ -161,22 +171,24 @@ class ChatController(
                 if (memory.privacy.value) hadPrivateTurn = true
                 XoloLog.v(TAG) { "user: $clean" }
                 // "Remember that ..." is saved by the app itself (the model never changes).
-                val found = FactText.find(clean)
+                val found = if (lookTurn) null else FactText.find(clean)
                 val fact = found?.text
                 val saved = fact?.takeIf { memory.addFact(it) }
                 if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
                 val context = runCatching { memoryContext(clean) }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
-                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null, privacyOn = memory.privacy.value, justBefore = justBefore)
+                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null, privacyOn = memory.privacy.value, justBefore = justBefore,
+                    cantLook = if (lookTurn) null else if (!llm.canSee) "your AI model can't see pictures" else cantLook())
                 // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
                 val skillText = if (found == null) clean else "${clean.substring(0, found.start).trim()} ${found.rest}".trim()
-                val outcome = if (skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
+                val outcome = if (lookTurn || skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
                     XoloLog.e(TAG, "skill failed", it); null
                 }
                 if (outcome != null) XoloLog.v(TAG) { "skill note: ${outcome.note}" }
                 llm.generate(
-                    prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context, skillNote = outcome?.note),
+                    prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context, skillNote = lookNote ?: outcome?.note),
+                    photo,
                 ).collect { piece ->
                     if (raw.isEmpty() && piece.isNotEmpty()) {
                         _latency.update { it.copy(firstTokenMs = SystemClock.elapsedRealtime() - start) }
@@ -210,8 +222,14 @@ class ChatController(
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
-                doReplyActions(raw.toString(), skillHandled = outcome != null)
+                photo?.fill(0) // the photo is gone once the AI has looked at it
+                val wantsLook = doReplyActions(raw.toString(), skillHandled = outcome != null) && !lookTurn
                 outcome?.after?.invoke()
+                if (wantsLook) {
+                    // "Let me look!" was said: now take the photo and answer (the last thing this job does).
+                    scope.launch { lookAndAnswer(clean, heard) }
+                    return@launch
+                }
                 if (heard != null && speak && outcome?.endsConversation != true) onVoiceTurnDone()
                 scheduleSummary()
             } catch (e: CancellationException) {
@@ -240,8 +258,11 @@ class ChatController(
      * The notes the AI put at the end of its reply: `[remember: …]` facts (checked, then saved unless
      * the privacy switch is on) and `[play: …]` games. The AI decides; the app checks and acts.
      */
-    private suspend fun doReplyActions(raw: String, skillHandled: Boolean) {
+    /** Returns true if the AI asked to look ([look]). */
+    private suspend fun doReplyActions(raw: String, skillHandled: Boolean): Boolean {
+        var look = false
         for (action in ReplyActions.find(raw)) when (action) {
+            ReplyActions.Action.Look -> look = true
             is ReplyActions.Action.Remember -> {
                 // Shown on the Memory screen as "noticed by Xolo".
                 val ok = runCatching { memory.addFact(action.fact, source = "noticed") }.getOrDefault(false)
@@ -253,6 +274,25 @@ class ChatController(
                 onPlayGame(action.game)
             }
         }
+        return look
+    }
+
+    /**
+     * The AI said "Let me look!" ([look]): one photo from the front camera, shown to the AI with
+     * [question]. The photo lives in memory only and is wiped right after the AI has seen it.
+     */
+    private suspend fun lookAndAnswer(question: String, heard: Utterance?) {
+        val why = cantLook() ?: if (!llm.canSee) "your AI model can't see pictures" else null
+        val photo = if (why == null) runCatching { takePhoto() }.getOrNull() else null
+        val owner = PetProfile.OWNER_NAME
+        val note = when {
+            photo != null -> "(You looked: the photo from your front camera is attached. Answer what $owner asked, " +
+                "from the photo, in your own words. If you can't tell from the photo, say so.)"
+            why != null -> "(You tried to look, but you can't right now: $why. Say so briefly.)"
+            else -> "(You tried to look, but your camera gave no picture. Say so briefly.)"
+        }
+        XoloLog.i(TAG, if (photo != null) "looking: photo shown to the AI" else "could not look: ${why ?: "no picture"}")
+        send(question, heard, photo, lookNote = note)
     }
 
     /**

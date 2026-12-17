@@ -172,7 +172,7 @@ and the next starts only after the debug logs from that test have been reviewed.
 | AI model | Gemma 4 E2B (2.6 GB) on Google's LiteRT-LM, on the GPU (Gemma 4 E4B for "smart and slower") |
 | Ears | sherpa-onnx: Silero voice detection, a keyword spotter for the wake phrase, Moonshine speech-to-text |
 | Voice | sherpa-onnx text-to-speech (Kitten or Piper voices) |
-| Eyes | CameraX with ML Kit face detection (the model is inside the app; frames are never stored) |
+| Eyes | CameraX with ML Kit face detection (the model is inside the app; frames are never stored); one photo for Gemma 4's vision when you ask it to look |
 | Memory | SQLite on the phone |
 | Body (Phase 7) | ESP32 with native USB, Bluetooth Low Energy, two servos |
 | Builds | GitHub Actions: tests, a signed APK and a release for every change |
@@ -185,6 +185,10 @@ and the next starts only after the debug logs from that test have been reviewed.
   if the finished app asks for it.
 * **Camera and microphone data stay in memory.** Frames and sounds are processed and
   thrown away. They are never saved or logged.
+* **It looks only when you ask.** All the time, the camera only checks whether a face is
+  there. When you ask something only eyes can answer ("what colour are my glasses?"), the
+  on-device AI takes one photo, looks at it, answers, and the photo is dropped. Not with the
+  privacy switch on.
 * **You can see and delete everything.** The Memory screen lists every fact and event.
   Full conversations are never stored: only a one-line summary, and none while the
   privacy switch is on.

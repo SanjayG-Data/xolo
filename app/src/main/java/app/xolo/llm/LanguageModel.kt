@@ -39,8 +39,11 @@ interface LanguageModel {
     /** Starts a fresh conversation (forgets short-term history). */
     suspend fun newConversation(systemPrompt: String, maxReplyTokens: Int)
 
-    /** Streams the reply to [text] piece by piece. */
-    fun generate(text: String): Flow<String>
+    /** Can the loaded model look at a photo ([generate] with an image)? */
+    val canSee: Boolean get() = false
+
+    /** Streams the reply to [text] piece by piece; [image] (a TGA, see senses/Photo) is shown first. */
+    fun generate(text: String, image: ByteArray? = null): Flow<String>
 
     /** Stops a reply that is being generated. Safe to call any time. */
     fun cancel()

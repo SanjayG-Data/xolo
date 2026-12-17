@@ -1,6 +1,8 @@
 package app.xolo.senses
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.os.SystemClock
 import android.util.Size
 import androidx.camera.core.CameraSelector
@@ -17,9 +19,11 @@ import app.xolo.debug.XoloLog
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 
 /**
@@ -217,9 +221,51 @@ class Eyesight(context: Context) {
         XoloLog.i(TAG, "camera off")
     }
 
+    /** A photo the AI asked for ([takePhoto]); filled from the next camera frame. */
+    @Volatile private var photoWanted: CompletableDeferred<ByteArray?>? = null
+
+    /**
+     * One photo for the AI, as a TGA (see [Photo]), or null if the camera isn't running or gives
+     * no frame within [timeoutMs]. Kept in memory only: the caller drops it after use.
+     */
+    suspend fun takePhoto(timeoutMs: Long = 4_000): ByteArray? {
+        if (!canSee()) return null
+        val wanted = CompletableDeferred<ByteArray?>()
+        photoWanted = wanted
+        val photo = withTimeoutOrNull(timeoutMs) { wanted.await() }
+        photoWanted = null
+        if (photo == null) XoloLog.w(TAG, "no photo: the camera gave no frame in time")
+        return photo
+    }
+
+    private fun photoOf(proxy: ImageProxy): ByteArray? = try {
+        val t0 = SystemClock.elapsedRealtime()
+        val raw = proxy.toBitmap()
+        val (w, h) = Photo.fit(raw.width, raw.height)
+        val turn = Matrix().apply {
+            postScale(w.toFloat() / raw.width, h.toFloat() / raw.height)
+            postRotate(proxy.imageInfo.rotationDegrees.toFloat()) // upright, as the screen is held
+        }
+        val upright = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, turn, true)
+        if (upright !== raw) raw.recycle()
+        val pixels = IntArray(upright.width * upright.height)
+        upright.getPixels(pixels, 0, upright.width, 0, 0, upright.width, upright.height)
+        val tga = Photo.tga(pixels, upright.width, upright.height)
+        pixels.fill(0)
+        XoloLog.i(TAG, "photo for the AI: ${upright.width}x${upright.height} in ${SystemClock.elapsedRealtime() - t0} ms (memory only)")
+        upright.recycle()
+        tga
+    } catch (e: Throwable) {
+        XoloLog.w(TAG, "photo failed: ${e.message}")
+        null
+    }
+
     @androidx.annotation.OptIn(ExperimentalGetImage::class)
     private fun analyse(proxy: ImageProxy) {
         val now = SystemClock.elapsedRealtime()
+        photoWanted?.let { wanted -> // the AI asked to look: this frame, before the gap check
+            if (!wanted.isCompleted) wanted.complete(photoOf(proxy))
+        }
         val media = proxy.image
         if (media == null || now - lastFrameAt < frameGapMs) { proxy.close(); return }
         lastFrameAt = now

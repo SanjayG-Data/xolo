@@ -79,6 +79,10 @@ Debug panel = triple-tap the top-left corner of the screen.
 - [ ] *"Count from 1 to 100"*: it counts in the same reply. Tap the face to stop it.
 - [ ] *"Which day is it today?"*: it tells the day.
 - [ ] While an alarm rings, say just *"stop"* (no wake phrase): it stops. Next one: *"snooze"*.
+- [ ] *"What colour are my glasses?"* / *"How many fingers am I holding up?"*: it says it will
+      look, then answers from one photo. Debug log shows "photo for the AI … (memory only)".
+- [ ] Privacy switch on, ask the same: it says it can't look right now.
+- [ ] Cover the top of the screen until it naps, uncover, then talk to it: camera comes back on.
 - [ ] *"Can you help me learn SQL?"* … keep saying *"and then"* for 10+ turns: it keeps teaching.
 - [ ] *"Do you have an AI inside you?"*: it says yes, a small AI model in the phone.
 - [ ] *"Explain gravity to a five-year-old"*: a real, simple explanation.

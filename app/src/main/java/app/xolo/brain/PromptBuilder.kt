@@ -24,6 +24,8 @@ data class MemoryContext(
     val privacyOn: Boolean = false,
     /** Is the camera watching right now (on, allowed, not paused)? */
     val cameraOn: Boolean = true,
+    /** Why Xolo can't look with its camera right now (privacy, camera off…), or null if it can. */
+    val cantLook: String? = null,
     /** The end of the conversation just before this one (it was full), so the topic carries on. */
     val justBefore: String? = null,
     /** Pieces of your imported notes that match this message. */
@@ -88,6 +90,7 @@ class PromptBuilder(context: Context) {
                 append(memory.recentChats.joinToString("; "))
                 append(".")
             }
+            memory.cantLook?.let { append(" You can't look with your camera right now ($it), so don't write [look]: say so if asked.") }
             memory.justBefore?.let {
                 append(" This conversation carries on from your last words, so stay on the same topic: ")
                 append(it.replace("(", " ").replace(")", " "))

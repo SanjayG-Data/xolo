@@ -60,6 +60,15 @@ class ReplyActionsTest {
         assertEquals("Orange is lovely!", EmotionTag.parse("[love] Orange is lovely! [remember: Sanjay's fav").text)
     }
 
+    @Test fun lookNote() {
+        val raw = "[curious] Ooh, let me look! [look]"
+        assertEquals(listOf(ReplyActions.Action.Look), ReplyActions.find(raw, owner))
+        assertEquals("Ooh, let me look!", EmotionTag.parse(raw).text)
+        assertEquals(listOf(ReplyActions.Action.Look), ReplyActions.find("[happy] One sec! [ Look ]", owner))
+        assertEquals(listOf(ReplyActions.Action.Look), ReplyActions.find("[happy] One sec! [look: glasses]", owner))
+        assertTrue(ReplyActions.find("[happy] Look at that!", owner).isEmpty()) // the word, not the note
+    }
+
     @Test fun chatNotes() {
         assertTrue(ChatNote.isGood("Sanjay asked about an alarm and their favorite color.", owner))
         assertTrue(ChatNote.isGood("Friend asked about their birthday and the specific date.", "friend"))

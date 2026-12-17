@@ -138,6 +138,7 @@ class Behaviors(
 
     /** A single tap on the face. */
     fun onTap() {
+        distrustCover() // a finger on the screen: it isn't covered
         if (onTapFirst()) return
         val s = brain.state.value.state
         when (s) {
@@ -231,7 +232,34 @@ class Behaviors(
         }
     }
 
+    /**
+     * The proximity sensor said "covered", but you tapped or talked to Xolo since, so it is
+     * probably stale (seen on the S23: "covered" for 15 minutes while in use; the sensor sits
+     * under the screen, which Xolo dims nearly off while asleep). Ignored until it changes again.
+     */
+    @Volatile private var coverStale = false
+
+    /** You tapped or talked to Xolo: a "covered" reading can't be right any more. */
+    private fun distrustCover() {
+        if (!body.covered.value || coverStale) return
+        coverStale = true
+        XoloLog.i(TAG, "proximity says covered, but you are using Xolo: ignoring it until it changes")
+        if (brain.state.value.state == PetState.SLEEPING && reason() == SleepReason.COVERED) wakeUp("used while 'covered'")
+        updateEyes()
+    }
+
+    /** Wake word or voice: called by the app when Xolo starts listening. */
+    fun onSpokenTo() = distrustCover()
+
+    /** The AI is about to look ([look]): make sure the camera is on (it wakes Xolo if needed). */
+    fun lookingSoon() {
+        distrustCover()
+        if (brain.state.value.state == PetState.SLEEPING) wakeUp("asked to look")
+        updateEyes()
+    }
+
     private fun onCovered(covered: Boolean) {
+        coverStale = false // a fresh reading from the sensor
         coverJob?.cancel()
         if (covered) {
             coverJob = scope.launch {
@@ -294,7 +322,7 @@ class Behaviors(
         val asleep = s == PetState.SLEEPING
         val r = reason()
         val want = !(asleep && (r == SleepReason.NIGHT || r == SleepReason.COVERED || r == SleepReason.FACE_DOWN)) &&
-            !body.covered.value && !body.faceDown.value
+            !(body.covered.value && !coverStale) && !body.faceDown.value
         eyes.setWanted(want)
         eyes.setSlow(asleep)
     }

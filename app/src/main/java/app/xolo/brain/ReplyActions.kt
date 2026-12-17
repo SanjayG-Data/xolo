@@ -7,6 +7,8 @@ import app.xolo.skills.GameKind
  * Notes the AI adds at the end of a reply for the app, in square brackets:
  *  - `[remember: Sanjay's favourite colour is orange]`: the AI decided this is worth keeping.
  *  - `[play: rock-paper-scissors]`: the AI starts a game (the app keeps the score and the secrets).
+ *  - `[look]`: the AI needs to see ("what colour are my glasses?"): the app takes one photo and
+ *    shows it to the AI, which then answers. The photo is kept in memory only.
  *
  * The AI decides; the app checks each note before acting on it (see [FactText.checkAiFact]).
  * The notes are never spoken: [EmotionTag.parse] removes everything in square brackets.
@@ -16,11 +18,14 @@ object ReplyActions {
     sealed interface Action {
         data class Remember(val fact: String) : Action
         data class Play(val game: GameKind) : Action
+        data object Look : Action
     }
 
     private val actionTag = Regex("""\[\s*(remember|play)\s*:\s*([^\[\]]{1,400})]""", RegexOption.IGNORE_CASE)
+    private val lookTag = Regex("""\[\s*look(?:ing)?(?:\s*:[^\[\]]{0,100})?\s*]""", RegexOption.IGNORE_CASE)
 
     fun find(raw: String, owner: String = PetProfile.OWNER_NAME): List<Action> =
+        (if (lookTag.containsMatchIn(raw)) listOf<Action>(Action.Look) else emptyList()) +
         actionTag.findAll(raw).mapNotNull { m ->
             val what = m.groupValues[2].trim()
             when (m.groupValues[1].lowercase()) {
