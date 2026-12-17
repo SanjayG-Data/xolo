@@ -19,7 +19,7 @@ object PetProfile {
     fun load(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         PET_NAME = p.getString("pet_name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_PET
-        OWNER_NAME = p.getString("owner_name", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_OWNER
+        OWNER_NAME = p.getString("owner_name", null)?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: DEFAULT_OWNER
     }
 
     fun save(context: Context, pet: String, owner: String) {
@@ -32,4 +32,5 @@ object PetProfile {
     /** Names are short, one line, no brackets (they go into the AI's instructions). */
     private fun clean(name: String): String? =
         name.replace(Regex("[\\r\\n\\[\\]{}<>]"), " ").trim().take(30).takeIf { it.isNotBlank() }
+            ?.replaceFirstChar { it.uppercase() } // "sanjay" → "Sanjay"
 }

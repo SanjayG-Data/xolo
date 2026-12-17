@@ -79,6 +79,9 @@ Debug panel = triple-tap the top-left corner of the screen.
 - [ ] *"Count from 1 to 100"*: it counts in the same reply. Tap the face to stop it.
 - [ ] *"Which day is it today?"*: it tells the day.
 - [ ] While an alarm rings, say just *"stop"* (no wake phrase): it stops. Next one: *"snooze"*.
+- [ ] *"Can you help me learn SQL?"* … keep saying *"and then"* for 10+ turns: it keeps teaching.
+- [ ] *"Do you have an AI inside you?"*: it says yes, a small AI model in the phone.
+- [ ] *"Explain gravity to a five-year-old"*: a real, simple explanation.
 - [ ] Debug panel → Share debug log, and check there's no "conversation summary dropped" spam.
 
 ## H. A full day

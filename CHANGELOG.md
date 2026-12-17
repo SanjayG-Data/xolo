@@ -15,7 +15,12 @@
 - Nothing in square brackets is spoken any more (copied notes like "[Alarm set for 13:38]").
 - Chat notes: a one-line summary that isn't about the chat ("I will write that note now.") is
   no longer saved, and old ones are ignored.
-- Setup: a hint shows when "Your name" is empty (Xolo then calls you "friend").
+- Setup: a hint shows when "Your name" is empty (Xolo then calls you "friend"); names start
+  with a capital letter.
+- Topic kept: when a long chat is replaced by a new one, the last two exchanges are passed on
+  (in memory only), so "and then?" in the middle of a lesson carries on.
+- Honest and helpful: Xolo says its thinking comes from a small AI model in the phone, and
+  explains things (gravity, SQL…) correctly in up to 5 short sentences instead of playing dumb.
 
 ## 0.1: production review and QA
 - Stability: the ears retry after a failure (5 s, 30 s, then every 5 minutes); the brain can

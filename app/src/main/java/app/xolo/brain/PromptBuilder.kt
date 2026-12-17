@@ -24,6 +24,8 @@ data class MemoryContext(
     val privacyOn: Boolean = false,
     /** Is the camera watching right now (on, allowed, not paused)? */
     val cameraOn: Boolean = true,
+    /** The end of the conversation just before this one (it was full), so the topic carries on. */
+    val justBefore: String? = null,
     /** Pieces of your imported notes that match this message. */
     val notes: List<String> = emptyList(),
 )
@@ -85,6 +87,10 @@ class PromptBuilder(context: Context) {
                 append(" Earlier conversations: ")
                 append(memory.recentChats.joinToString("; "))
                 append(".")
+            }
+            memory.justBefore?.let {
+                append(" This conversation carries on from your last words, so stay on the same topic: ")
+                append(it.replace("(", " ").replace(")", " "))
             }
             if (memory.notes.isNotEmpty()) {
                 append(" Maybe useful, ")

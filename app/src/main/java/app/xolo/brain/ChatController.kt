@@ -71,6 +71,12 @@ class ChatController(
     /** A turn of this conversation happened while the privacy switch was on: never summarise it. */
     private var hadPrivateTurn = false
     @Volatile private var needsNewConversation = true
+    /**
+     * The last two exchanges (what you said, what Xolo said), kept in memory only. When a full
+     * conversation is replaced by a new one, they are passed on so the topic isn't lost
+     * ("and then?" in the middle of an SQL lesson). Never saved anywhere.
+     */
+    private val lastExchanges = ArrayDeque<Pair<String, String>>()
 
     /** Forget the short-term conversation (e.g. after the personality was edited). */
     fun resetConversation() {
@@ -81,6 +87,7 @@ class ChatController(
     fun forget() {
         summaryJob?.cancel()
         summaryJob = null
+        lastExchanges.clear()
         turns = 0
         hadPrivateTurn = false
         needsNewConversation = true
@@ -141,7 +148,11 @@ class ChatController(
             }
             try {
                 val now = SystemClock.elapsedRealtime()
+                var justBefore: String? = null
                 if (needsNewConversation || turns >= MAX_TURNS || now - lastTurnAt > FORGET_AFTER_MS) {
+                    // Still talking (not a long pause): carry the last exchanges into the new conversation.
+                    if (now - lastTurnAt <= FORGET_AFTER_MS && !memory.privacy.value) justBefore = carryOver()
+                    lastExchanges.clear()
                     llm.newConversation(prompts.systemPrompt(), if (shortReplies) SHORT_REPLY_TOKENS else MAX_REPLY_TOKENS)
                     needsNewConversation = false
                     turns = 0
@@ -157,7 +168,7 @@ class ChatController(
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
                 val context = runCatching { memoryContext(clean) }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
-                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null, privacyOn = memory.privacy.value)
+                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null, privacyOn = memory.privacy.value, justBefore = justBefore)
                 // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
                 val skillText = if (found == null) clean else "${clean.substring(0, found.start).trim()} ${found.rest}".trim()
                 val outcome = if (skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
@@ -192,6 +203,8 @@ class ChatController(
                 brain.react(parsed.emotion)
                 turns++
                 lastTurnAt = SystemClock.elapsedRealtime()
+                if (!memory.privacy.value) lastExchanges.addLast(clean.take(200) to parsed.text.take(300))
+                while (lastExchanges.size > 2) lastExchanges.removeFirst()
                 // Each turn re-sends what Xolo remembers: start fresh before the conversation gets too long.
                 llm.stats.value.contextTokens?.let { if (it > CONTEXT_BUDGET_TOKENS) needsNewConversation = true }
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
@@ -215,6 +228,12 @@ class ChatController(
                 brain.react(Emotion.SAD, 4_000)
             }
         }
+    }
+
+    private fun carryOver(): String? {
+        if (lastExchanges.isEmpty()) return null
+        val owner = PetProfile.OWNER_NAME
+        return lastExchanges.joinToString(" Then ") { (said, reply) -> "$owner said: \"$said\" and you answered: \"$reply\"." }
     }
 
     /**
