@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.1: fixes from the first full phone test (17 December)
+- Memory: the AI now decides what is worth keeping. When you mention your favourite colour,
+  a birthday or a name, it adds a hidden `[remember: …]` note to its reply; the app checks the
+  note (no instructions, no questions, not too long, privacy switch off) and saves it. It no
+  longer says "I've remembered" when nothing was saved. "Remember that …" still works as before.
+- Games: the AI starts a game with a hidden `[play: …]` note, so "yes" to a game it offered
+  starts the game. The app still keeps the score and the secret number.
+- Longer answers: the AI matches the length to the question. Everyday chat stays 1 or 2
+  sentences; explanations, lessons, stories, lists and counting can run for a few minutes (up to
+  1024 tokens, about 750 words) and are no longer promised for "later". A tap stops it. When
+  the phone is hot, replies stay short as before.
+- Clock: the AI is told its clock note is always right and never to say it doesn't know the day.
+- Alarms: while something rings, "stop", "okay", "pause" or "snooze" work without the wake
+  phrase; "Hi Nova, snooze" now snoozes (before, the wake phrase stopped the alarm first).
+- Nothing in square brackets is spoken any more (copied notes like "[Alarm set for 13:38]").
+- Chat notes: a one-line summary that isn't about the chat ("I will write that note now.") is
+  no longer saved, and old ones are ignored.
+- Looks when asked: for "what colour are my glasses?" the AI says "Let me look!" and adds a
+  hidden `[look]` note; the app takes one photo with the front camera, shows it to Gemma 4 (its
+  vision part, on the GPU), and the AI answers. The photo stays in memory and is dropped right
+  away. Not with the privacy switch on or the camera off. The AI working memory is set to 4096
+  tokens, as in Google's AI Edge Gallery.
+- Looking, after the first phone test of it: the AI was adding `[look]` to almost every reply
+  (even "what is SQL?"). The app now takes a photo only when the words asked about something to
+  see (or a follow-up within 2 minutes); the AI is told to say only "Let me look!" before looking,
+  and to answer as if seeing with its own eyes, without "let me look" again.
+- Privacy: speech that wasn't for Xolo is never written to the log, not even in verbose mode
+  (only its length). The debug panel warns before sharing a verbose log.
+- Wake phrase: "High nova" / "Hai nova" (how speech-to-text sometimes writes "Hi Nova") count.
+- Proximity: when the phone says "covered" but you tap or talk to Xolo, the reading is ignored
+  until it changes (on the S23 it stayed "covered" for 15 minutes, keeping the camera off).
+- Setup: a hint shows when "Your name" is empty (Xolo then calls you "friend"); names start
+  with a capital letter.
+- Topic kept: when a long chat is replaced by a new one, the last two exchanges are passed on
+  (in memory only), so "and then?" in the middle of a lesson carries on.
+- Honest and helpful: Xolo says its thinking comes from a small AI model in the phone, and
+  explains things (gravity, SQL…) correctly and fully instead of playing dumb.
+
 ## 0.1: production review and QA
 - Stability: the ears retry after a failure (5 s, 30 s, then every 5 minutes); the brain can
   no longer be loaded, unloaded and asked at the same time; long chats start a fresh

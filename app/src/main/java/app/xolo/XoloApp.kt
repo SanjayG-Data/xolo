@@ -112,7 +112,9 @@ class XoloApp : Application() {
                 cameraOn = eyes.mode.value == app.xolo.senses.EyesMode.WATCHING,
                 about = routine.about(),
                 facts = memory.facts().take(MAX_FACTS_IN_PROMPT).map { it.text },
-                recentChats = memory.events(limit = 3, kind = EventKind.CHAT).map { "${WhenLabel.of(it.at)}: ${it.detail}" },
+                recentChats = memory.events(limit = 6, kind = EventKind.CHAT)
+                    .filter { app.xolo.brain.ChatNote.isGood(it.detail) } // older versions kept bad notes
+                    .take(3).map { "${WhenLabel.of(it.at)}: ${it.detail}" },
                 notes = routine.notesFor(said),
             )
         }
@@ -123,7 +125,21 @@ class XoloApp : Application() {
         routine = RoutineKeeper(appScope, brain, chat, speaker, ears, behaviors, memory)
         chat.skills = { text -> routine.handle(text) ?: skills.handle(text) }
         behaviors.onTapFirst = { skills.dismissAlarm() } // a tap stops a ringing timer or alarm
-        ears.onListening = { skills.dismissAlarm(); brain.listening(); chime.listening() }
+        chat.onPlayGame = { skills.startGame(it) } // the AI started a game ([play: …])
+        // "Let me look!" ([look]): one photo from the front camera for the AI, memory only.
+        chat.takePhoto = { behaviors.lookingSoon(); eyes.takePhoto(timeoutMs = 5_000) }
+        chat.cantLook = {
+            when (eyes.mode.value) {
+                app.xolo.senses.EyesMode.OFF -> "the camera is switched off in the debug panel"
+                app.xolo.senses.EyesMode.NO_PERMISSION -> "you haven't allowed the camera"
+                app.xolo.senses.EyesMode.PRIVACY -> "the privacy switch is on"
+                else -> if (body.faceDown.value) "the phone is face-down" else null
+            }
+        }
+        // While it rings, "stop", "okay", "pause" or "snooze" work without the wake phrase.
+        ears.ringing = { skills.isRinging.value }
+        ears.stopsRinging = { skills.stopsRinging(it) }
+        ears.onListening = { behaviors.onSpokenTo(); skills.dismissAlarm(); brain.listening(); chime.listening() }
         ears.onGaveUp = {
             if (brain.state.value.state == PetState.LISTENING) {
                 brain.calm()

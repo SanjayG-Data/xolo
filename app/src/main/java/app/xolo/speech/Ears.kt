@@ -89,6 +89,10 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
     var onListening: () -> Unit = {}
     var onGaveUp: () -> Unit = {}
     var onUtterance: (Utterance) -> Unit = {}
+    /** True while a timer or alarm rings: then short commands work without the wake phrase. */
+    @Volatile var ringing: () -> Boolean = { false }
+    /** While ringing: is this (heard without the wake phrase) a command for the ringing alarm? */
+    @Volatile var stopsRinging: (String) -> Boolean = { false }
 
     private var job: Job? = null
 
@@ -527,9 +531,10 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
                     if (kwsQuiet > KWS_TAIL_MS / CHUNK_MS) {
                         // Someone spoke, but the small detector didn't react. Second check: read what was
                         // said with speech-to-text (bigger, more tolerant model) and look for the name.
-                        val heardAgain = if (sttWake && saidSpeech >= MIN_SPEECH_MS / CHUNK_MS &&
+                        val whileRinging = ringing()
+                        val heardAgain = if ((sttWake || whileRinging) && saidSpeech >= MIN_SPEECH_MS / CHUNK_MS &&
                             said.size < SAID_MAX_MS / CHUNK_MS
-                        ) checkSaid(said, saidSpeech, boost.gain) else null
+                        ) checkSaid(said, saidSpeech, boost.gain, whileRinging) else null
                         resetWake()
                         when {
                             heardAgain == null -> {}
@@ -560,7 +565,7 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
      * Second wake check: speech-to-text on what was just said.
      * Returns null if the wake phrase isn't there, "" if it was only the name, else the question.
      */
-    private fun checkSaid(said: List<FloatArray>, speechChunks: Int, gain: Float): String? {
+    private fun checkSaid(said: List<FloatArray>, speechChunks: Int, gain: Float, whileRinging: Boolean = false): String? {
         val t0 = SystemClock.elapsedRealtime()
         val text = transcribe(said)
         lastSttMs = SystemClock.elapsedRealtime() - t0
@@ -576,9 +581,16 @@ class Ears(context: Context, private val scope: CoroutineScope, private val spee
             XoloLog.i(TAG, "short speech, nothing understood ($numbers)")
             return null
         }
+        if (whileRinging && text.isNotBlank() && !looksLikeNonsense(text) && !wakePhrase.startsText(text) && stopsRinging(text)) {
+            XoloLog.i(TAG, "command for the ringing alarm, no wake phrase needed ($numbers)")
+            XoloLog.v(TAG) { "heard: $text" }
+            return text.trim()
+        }
         if (looksLikeNonsense(text) || !wakePhrase.startsText(text)) {
             XoloLog.i(TAG, "speech without wake phrase ($numbers)")
-            XoloLog.v(TAG) { "speech without wake phrase: ${text.ifBlank { "(nothing understood)" }}" }
+            // Never the words themselves, even in verbose mode: this is speech that wasn't for Xolo
+            // (people talking nearby, a meeting, the TV), and logs get shared.
+            XoloLog.v(TAG) { "speech without wake phrase: ${if (text.isBlank()) "(nothing understood)" else "${text.length} characters, not shown"}" }
             return null
         }
         XoloLog.i(TAG, "wake phrase heard by speech-to-text ($numbers)")

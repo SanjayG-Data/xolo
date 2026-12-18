@@ -51,6 +51,12 @@ class ChatController(
 ) {
     /** Builds what Xolo remembers for each message (set up by XoloApp). */
     var memoryContext: suspend (String) -> MemoryContext = { MemoryContext() }
+    /** The AI started a game with `[play: …]` (see ReplyActions); the skills keep the score. */
+    var onPlayGame: (app.xolo.skills.GameKind) -> Unit = {}
+    /** One photo from the front camera for the AI (`[look]`), or null. Memory only. */
+    var takePhoto: suspend () -> ByteArray? = { null }
+    /** Why Xolo can't look right now (privacy switch, camera off…), or null if it can. */
+    var cantLook: () -> String? = { "there is no camera" }
     /** Offline skills (timers, games...): checked before the AI answers (set up by XoloApp). */
     var skills: suspend (String) -> SkillOutcome? = { null }
     private var summaryJob: Job? = null
@@ -69,6 +75,14 @@ class ChatController(
     /** A turn of this conversation happened while the privacy switch was on: never summarise it. */
     private var hadPrivateTurn = false
     @Volatile private var needsNewConversation = true
+    /**
+     * The last two exchanges (what you said, what Xolo said), kept in memory only. When a full
+     * conversation is replaced by a new one, they are passed on so the topic isn't lost
+     * ("and then?" in the middle of an SQL lesson). Never saved anywhere.
+     */
+    private val lastExchanges = ArrayDeque<Pair<String, String>>()
+    /** When Xolo last looked (a follow-up like "and now?" may look again). */
+    @Volatile private var lastLookAt = -LOOK_FOLLOW_UP_MS
 
     /** Forget the short-term conversation (e.g. after the personality was edited). */
     fun resetConversation() {
@@ -79,6 +93,7 @@ class ChatController(
     fun forget() {
         summaryJob?.cancel()
         summaryJob = null
+        lastExchanges.clear()
         turns = 0
         hadPrivateTurn = false
         needsNewConversation = true
@@ -88,9 +103,15 @@ class ChatController(
     @Volatile var shortReplies = false
         set(value) { if (field != value) { field = value; needsNewConversation = true } }
 
-    fun send(text: String, heard: Utterance? = null) {
+    /**
+     * [lookNote] is set for the second half of a "look" ([lookAndAnswer]): the question was already
+     * handled, and [photo] (if any) is shown to the AI with it.
+     */
+    fun send(text: String, heard: Utterance? = null, photo: ByteArray? = null, lookNote: String? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        val lookTurn = lookNote != null
+        if (lookTurn && (llm.status.value !is LlmStatus.Ready || brain.hot)) { photo?.fill(0); return }
         if (llm.status.value !is LlmStatus.Ready || brain.hot) {
             // Skills still work without the brain (said in plain words).
             job = scope.launch {
@@ -139,7 +160,11 @@ class ChatController(
             }
             try {
                 val now = SystemClock.elapsedRealtime()
+                var justBefore: String? = null
                 if (needsNewConversation || turns >= MAX_TURNS || now - lastTurnAt > FORGET_AFTER_MS) {
+                    // Still talking (not a long pause): carry the last exchanges into the new conversation.
+                    if (now - lastTurnAt <= FORGET_AFTER_MS && !memory.privacy.value) justBefore = carryOver()
+                    lastExchanges.clear()
                     llm.newConversation(prompts.systemPrompt(), if (shortReplies) SHORT_REPLY_TOKENS else MAX_REPLY_TOKENS)
                     needsNewConversation = false
                     turns = 0
@@ -148,22 +173,24 @@ class ChatController(
                 if (memory.privacy.value) hadPrivateTurn = true
                 XoloLog.v(TAG) { "user: $clean" }
                 // "Remember that ..." is saved by the app itself (the model never changes).
-                val found = FactText.find(clean)
+                val found = if (lookTurn) null else FactText.find(clean)
                 val fact = found?.text
                 val saved = fact?.takeIf { memory.addFact(it) }
                 if (saved != null) XoloLog.i(TAG, "saved a fact (${saved.length} chars)")
                 else if (fact != null) XoloLog.i(TAG, "not saved: privacy switch is on")
                 val context = runCatching { memoryContext(clean) }.getOrElse {
                     XoloLog.w(TAG, "memory unavailable: ${it.message}"); MemoryContext()
-                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null)
+                }.copy(justSaved = saved, couldNotSave = fact != null && saved == null, privacyOn = memory.privacy.value, justBefore = justBefore,
+                    cantLook = if (lookTurn) null else if (!llm.canSee) "your AI model can't see pictures" else cantLook())
                 // Skills look only at the words before "remember that ..." (a fact can mention an alarm).
                 val skillText = if (found == null) clean else "${clean.substring(0, found.start).trim()} ${found.rest}".trim()
-                val outcome = if (skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
+                val outcome = if (lookTurn || skillText.length < 3) null else runCatching { skills(skillText) }.getOrElse {
                     XoloLog.e(TAG, "skill failed", it); null
                 }
                 if (outcome != null) XoloLog.v(TAG) { "skill note: ${outcome.note}" }
                 llm.generate(
-                    prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context, skillNote = outcome?.note),
+                    prompts.userTurn(clean, brain.state.value, spoken = heard != null, memory = context, skillNote = lookNote ?: outcome?.note),
+                    photo,
                 ).collect { piece ->
                     if (raw.isEmpty() && piece.isNotEmpty()) {
                         _latency.update { it.copy(firstTokenMs = SystemClock.elapsedRealtime() - start) }
@@ -190,12 +217,27 @@ class ChatController(
                 brain.react(parsed.emotion)
                 turns++
                 lastTurnAt = SystemClock.elapsedRealtime()
+                if (!memory.privacy.value) lastExchanges.addLast(clean.take(200) to parsed.text.take(300))
+                while (lastExchanges.size > 2) lastExchanges.removeFirst()
                 // Each turn re-sends what Xolo remembers: start fresh before the conversation gets too long.
                 llm.stats.value.contextTokens?.let { if (it > CONTEXT_BUDGET_TOKENS) needsNewConversation = true }
                 XoloLog.i(TAG, "reply done: emotion=${parsed.emotion.tag}, tagValid=${parsed.tagWasValid}, " +
                     "chars=${parsed.text.length}")
                 XoloLog.v(TAG) { "xolo raw: $raw" }
+                photo?.fill(0) // the photo is gone once the AI has looked at it
+                // The AI asked to look; the app checks the words asked about something to see
+                // (or follow a look within 2 minutes: "and now?").
+                val aiLook = doReplyActions(raw.toString(), skillHandled = outcome != null) && !lookTurn
+                val wantsLook = aiLook &&
+                    (ReplyActions.asksToSee(clean) || SystemClock.elapsedRealtime() - lastLookAt < LOOK_FOLLOW_UP_MS)
+                if (aiLook && !wantsLook) XoloLog.i(TAG, "AI asked to look, but the question wasn't about seeing: no photo")
+                if (lookTurn) lastLookAt = SystemClock.elapsedRealtime()
                 outcome?.after?.invoke()
+                if (wantsLook) {
+                    // "Let me look!" was said: now take the photo and answer (the last thing this job does).
+                    scope.launch { lookAndAnswer(clean, heard) }
+                    return@launch
+                }
                 if (heard != null && speak && outcome?.endsConversation != true) onVoiceTurnDone()
                 scheduleSummary()
             } catch (e: CancellationException) {
@@ -212,6 +254,55 @@ class ChatController(
                 brain.react(Emotion.SAD, 4_000)
             }
         }
+    }
+
+    private fun carryOver(): String? {
+        if (lastExchanges.isEmpty()) return null
+        val owner = PetProfile.OWNER_NAME
+        return lastExchanges.joinToString(" Then ") { (said, reply) -> "$owner said: \"$said\" and you answered: \"$reply\"." }
+    }
+
+    /**
+     * The notes the AI put at the end of its reply: `[remember: …]` facts (checked, then saved unless
+     * the privacy switch is on) and `[play: …]` games. The AI decides; the app checks and acts.
+     */
+    /** Returns true if the AI asked to look ([look]). */
+    private suspend fun doReplyActions(raw: String, skillHandled: Boolean): Boolean {
+        var look = false
+        for (action in ReplyActions.find(raw)) when (action) {
+            ReplyActions.Action.Look -> look = true
+            is ReplyActions.Action.Remember -> {
+                // Shown on the Memory screen as "noticed by Xolo".
+                val ok = runCatching { memory.addFact(action.fact, source = "noticed") }.getOrDefault(false)
+                XoloLog.i(TAG, if (ok) "AI saved a fact (${action.fact.length} chars)" else "AI fact not saved: privacy switch is on")
+                XoloLog.v(TAG) { "AI fact: ${action.fact}" }
+            }
+            is ReplyActions.Action.Play -> if (!skillHandled) {
+                XoloLog.i(TAG, "AI started a game: ${action.game.title}")
+                onPlayGame(action.game)
+            }
+        }
+        return look
+    }
+
+    /**
+     * The AI said "Let me look!" ([look]): one photo from the front camera, shown to the AI with
+     * [question]. The photo lives in memory only and is wiped right after the AI has seen it.
+     */
+    private suspend fun lookAndAnswer(question: String, heard: Utterance?) {
+        val why = cantLook() ?: if (!llm.canSee) "your AI model can't see pictures" else null
+        val photo = if (why == null) runCatching { takePhoto() }.getOrNull() else null
+        val owner = PetProfile.OWNER_NAME
+        val note = when {
+            photo != null -> "(You are looking right now: the image above is what your front camera sees at this moment. " +
+                "Answer $owner's question from it now: \"${question.replace("\"", "'").take(200)}\". Talk as if you see it " +
+                "with your own eyes: don't call it a photo or a picture, don't say 'let me look', and don't write [look]. " +
+                "If you can't tell, say so honestly.)"
+            why != null -> "(You tried to look, but you can't right now: $why. Say so briefly.)"
+            else -> "(You tried to look, but your camera gave no picture. Say so briefly.)"
+        }
+        XoloLog.i(TAG, if (photo != null) "looking: photo shown to the AI" else "could not look: ${why ?: "no picture"}")
+        send(question, heard, photo, lookNote = note)
     }
 
     /**
@@ -242,7 +333,10 @@ class ChatController(
                 XoloLog.w(TAG, "summary failed: ${e.message}")
             }
             val line = EmotionTag.parse(text.toString()).text.trim().lines().firstOrNull()?.trim()?.take(160).orEmpty()
-            if (line.isNotEmpty()) {
+            if (line.isNotEmpty() && !ChatNote.isGood(line, owner)) {
+                XoloLog.i(TAG, "conversation summary dropped (not about the chat)")
+                XoloLog.v(TAG) { "dropped summary: $line" }
+            } else if (line.isNotEmpty()) {
                 memory.logEvent(EventKind.CHAT, line, minutes = turns)
                 XoloLog.i(TAG, "conversation summary saved (${turns} turns)")
                 XoloLog.v(TAG) { "summary: $line" }
@@ -297,12 +391,18 @@ class ChatController(
 
     private companion object {
         const val TAG = "Chat"
+        const val LOOK_FOLLOW_UP_MS = 2 * 60_000L
         const val MAX_TURNS = 8
         const val FORGET_AFTER_MS = 10 * 60_000L
-        const val MAX_REPLY_TOKENS = 200
+        /**
+         * Room for a long explanation, a lesson or a story (about 750 words, a few minutes of speech).
+         * The AI picks the length: everyday chat stays 1 or 2 sentences. A tap stops a long answer.
+         */
+        const val MAX_REPLY_TOKENS = 1024
         const val SHORT_REPLY_TOKENS = 100
         /** Start a new conversation once it holds this many tokens (keeps well inside the model's limit). */
-        const val CONTEXT_BUDGET_TOKENS = 2_500
+        // Lower than before (2 500) so a long reply still fits: the topic carries over (lastExchanges).
+        const val CONTEXT_BUDGET_TOKENS = 2_000
         const val HOT_REPLY = "I'm too hot to think right now. Let me cool down for a bit!"
         const val SUMMARY_AFTER_MS = 5 * 60_000L
     }

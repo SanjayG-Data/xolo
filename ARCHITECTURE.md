@@ -67,6 +67,9 @@ Library versions and model choices are in [docs/RESEARCH.md](docs/RESEARCH.md).
 ## Privacy rules (enforced in code review)
 
 * Camera frames and microphone audio are only in memory, never written to disk or logs.
+* Looking when asked: the AI ends a reply with `[look]`; the app takes one frame (TGA, longest
+  side 768 px), passes it to the model with the question, and drops it. Blocked by the privacy
+  switch, a camera switched off or not allowed, or a model without vision.
 * The debug log contains no audio, images or transcripts unless "verbose" is switched on.
 * All memory stays in app-private storage; backup/restore only through the file picker.
 

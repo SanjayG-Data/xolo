@@ -12,7 +12,7 @@ data class MemoryContext(
     val minutesSinceSeen: Int? = null,
     /** The "about you" profile and your routine (Phase 5c); empty until Xolo has learned some. */
     val about: String = "",
-    /** Things you asked Xolo to remember, newest first. */
+    /** Things Xolo remembers about you (you asked, or it noticed), newest first. */
     val facts: List<String> = emptyList(),
     /** One-line summaries of the last few conversations, newest first. */
     val recentChats: List<String> = emptyList(),
@@ -20,8 +20,14 @@ data class MemoryContext(
     val justSaved: String? = null,
     /** You asked to remember something, but the privacy switch is on, so nothing was saved. */
     val couldNotSave: Boolean = false,
+    /** The privacy switch is on: nothing can be saved now (so the AI must not promise to remember). */
+    val privacyOn: Boolean = false,
     /** Is the camera watching right now (on, allowed, not paused)? */
     val cameraOn: Boolean = true,
+    /** Why Xolo can't look with its camera right now (privacy, camera off…), or null if it can. */
+    val cantLook: String? = null,
+    /** The end of the conversation just before this one (it was full), so the topic carries on. */
+    val justBefore: String? = null,
     /** Pieces of your imported notes that match this message. */
     val notes: List<String> = emptyList(),
 )
@@ -75,7 +81,7 @@ class PromptBuilder(context: Context) {
             append("Your current mood: ${snapshot.emotion.tag}. ")
             append("About $owner: ${memory.about.ifBlank { "nothing learned yet" }}.")
             if (memory.facts.isNotEmpty()) {
-                append(" Things $owner asked you to remember: ")
+                append(" Things you remember about $owner: ")
                 append(memory.facts.joinToString("; "))
                 append(".")
             }
@@ -84,14 +90,21 @@ class PromptBuilder(context: Context) {
                 append(memory.recentChats.joinToString("; "))
                 append(".")
             }
+            memory.cantLook?.let { append(" You can't look with your camera right now ($it), so don't write [look]: say so if asked.") }
+            memory.justBefore?.let {
+                append(" This conversation carries on from your last words, so stay on the same topic: ")
+                append(it.replace("(", " ").replace(")", " "))
+            }
             if (memory.notes.isNotEmpty()) {
                 append(" Maybe useful, ")
                 append(memory.notes.joinToString("; "))
                 append(".")
             }
-            memory.justSaved?.let { append(" You just saved this to your memory: '$it'. Say you will remember it.") }
+            memory.justSaved?.let { append(" You just saved this to your memory: '$it'. Say you will remember it (no memory note needed).") }
             if (memory.couldNotSave) {
                 append(" $owner asked you to remember something, but your privacy switch is on, so you could NOT save it. Say so.")
+            } else if (memory.privacyOn) {
+                append(" Your privacy switch is on: you can't save anything right now, so write no memory note and don't promise to remember.")
             }
             append(")\n")
             skillNote?.let { append(it).append("\n") }

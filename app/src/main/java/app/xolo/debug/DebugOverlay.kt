@@ -402,6 +402,11 @@ fun DebugOverlay(
             Spacer(Modifier.width(8.dp))
             Text("Verbose log (includes what you type/say)", fontSize = 13.sp)
         }
+        if (verbose) {
+            Text("The verbose log contains what you said to ${PetProfile.PET_NAME} and what it answered " +
+                "(never speech that wasn't for it). Check it before posting it anywhere public.",
+                fontSize = 12.sp, color = Color(0xFFFFB74D))
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
                 scope.launch {

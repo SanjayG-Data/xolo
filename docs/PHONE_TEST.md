@@ -70,5 +70,23 @@ Debug panel = triple-tap the top-left corner of the screen.
 - [ ] Move left and right in front of the phone: the head follows you.
 - [ ] Switch the body off and on again: the app reconnects by itself.
 
+## G2. Fixes from the 17 December test
+- [ ] Setup… with the name box empty shows the hint; type your name: Xolo uses it.
+- [ ] *"My favourite colour is orange"* (no "remember that"). Memory screen shows the fact.
+- [ ] *"What's my favourite colour?"* later, in a new chat: it knows.
+- [ ] Privacy switch on, *"my favourite food is pizza"*: nothing is saved and it doesn't promise.
+- [ ] *"Can we play a game?"*, then *"yes"* / *"rock paper scissors"* to its offer: the game starts.
+- [ ] *"Count from 1 to 100"*: it counts in the same reply. Tap the face to stop it.
+- [ ] *"Which day is it today?"*: it tells the day.
+- [ ] While an alarm rings, say just *"stop"* (no wake phrase): it stops. Next one: *"snooze"*.
+- [ ] *"What colour are my glasses?"* / *"How many fingers am I holding up?"*: it says it will
+      look, then answers from one photo. Debug log shows "photo for the AI … (memory only)".
+- [ ] Privacy switch on, ask the same: it says it can't look right now.
+- [ ] Cover the top of the screen until it naps, uncover, then talk to it: camera comes back on.
+- [ ] *"Can you help me learn SQL?"* … keep saying *"and then"* for 10+ turns: it keeps teaching.
+- [ ] *"Do you have an AI inside you?"*: it says yes, a small AI model in the phone.
+- [ ] *"Explain gravity to a five-year-old"*: a real, simple explanation.
+- [ ] Debug panel → Share debug log, and check there's no "conversation summary dropped" spam.
+
 ## H. A full day
 - [ ] Run the 24-hour test in [SOAK_TEST.md](SOAK_TEST.md).

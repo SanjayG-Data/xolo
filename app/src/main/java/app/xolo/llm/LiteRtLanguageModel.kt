@@ -3,6 +3,7 @@ package app.xolo.llm
 import android.os.SystemClock
 import app.xolo.debug.XoloLog
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -59,12 +60,20 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
         XoloLog.i(TAG, "loading $displayName (${file.length() / 1_000_000} MB)")
         val t0 = SystemClock.elapsedRealtime()
         try {
+            // Pictures (looking when asked) need the model's vision part; if it can't start, load without it.
             val (eng, backend) = try {
-                create(file, Backend.GPU()) to "GPU"
-            } catch (gpuError: Throwable) {
-                XoloLog.w(TAG, "GPU load failed, trying CPU: ${gpuError.message}")
-                create(file, Backend.CPU()) to "CPU"
+                create(file, Backend.GPU(), vision = true).also { canSeeNow = true } to "GPU"
+            } catch (visionError: Throwable) {
+                XoloLog.w(TAG, "load with vision failed, trying without: ${visionError.message}")
+                canSeeNow = false
+                try {
+                    create(file, Backend.GPU(), vision = false) to "GPU"
+                } catch (gpuError: Throwable) {
+                    XoloLog.w(TAG, "GPU load failed, trying CPU: ${gpuError.message}")
+                    create(file, Backend.CPU(), vision = false) to "CPU"
+                }
             }
+            XoloLog.i(TAG, "vision ${if (canSeeNow) "on (can look at a photo)" else "off"}")
             engine = eng
             val ms = SystemClock.elapsedRealtime() - t0
             _status.value = LlmStatus.Ready(displayName, backend, ms)
@@ -75,11 +84,18 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
         }
     }
 
-    private fun create(file: File, backend: Backend): Engine {
+    @Volatile private var canSeeNow = false
+    override val canSee: Boolean get() = canSeeNow && engine != null
+
+    private fun create(file: File, backend: Backend, vision: Boolean): Engine {
         val e = Engine(
             EngineConfig(
                 modelPath = file.absolutePath,
                 backend = backend,
+                // The vision part of Gemma 4 is loaded on demand (model card); Google's Gallery runs it on the GPU.
+                visionBackend = if (vision) Backend.GPU() else null,
+                // Room for the conversation, a long reply and a photo (set explicitly, as Google's Gallery does).
+                maxNumTokens = MAX_NUM_TOKENS,
                 cacheDir = cacheDir.absolutePath,
             ),
         )
@@ -124,14 +140,18 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
         XoloLog.i(TAG, "new conversation")
     }
 
-    override fun generate(text: String): Flow<String> = flow { lock.withLock { generateLocked(text) } }.flowOn(thread)
+    override fun generate(text: String, image: ByteArray?): Flow<String> =
+        flow { lock.withLock { generateLocked(text, image) } }.flowOn(thread)
 
-    private suspend fun FlowCollector<String>.generateLocked(text: String) {
+    private suspend fun FlowCollector<String>.generateLocked(text: String, image: ByteArray?) {
         val conv = conversation ?: error("No conversation")
         val t0 = SystemClock.elapsedRealtime()
         var first = -1L
         var pieces = 0
-        conv.sendMessageAsync(text).collect { message ->
+        // Picture first, then the words (the order Google's Gallery uses).
+        val reply = if (image != null && canSee) conv.sendMessageAsync(Contents.of(Content.ImageBytes(image), Content.Text(text)))
+        else conv.sendMessageAsync(text)
+        reply.collect { message ->
             val piece = message.toString()
             if (piece.isNotEmpty()) {
                 if (first < 0) first = SystemClock.elapsedRealtime()
@@ -163,5 +183,8 @@ class LiteRtLanguageModel(private val cacheDir: File) : LanguageModel {
         engine = null
     }
 
-    private companion object { const val TAG = "LLM" }
+    private companion object {
+        const val TAG = "LLM"
+        const val MAX_NUM_TOKENS = 4096
+    }
 }
